@@ -597,6 +597,43 @@ impl Archive for Chm {
 pub fn is_pe(h: &[u8]) -> bool {
     h.starts_with(b"MZ") && h.get(le32(h, 60) as usize..).map_or(false, |p| p.starts_with(b"PE\0\0"))
 }
+/// Name of a predefined resource type, else its number.
+pub fn res_name(id: u32) -> String {
+    const T: [&str; 25] = ["", "CURSOR", "BITMAP", "ICON", "MENU", "DIALOG", "STRING", "FONTDIR", "FONT", "ACCELERATOR", "RCDATA", "MESSAGETABLE", "GROUP_CURSOR", "", "GROUP_ICON", "", "VERSION", "DLGINCLUDE", "", "PLUGPLAY", "VXD", "ANICURSOR", "ANIICON", "HTML", "MANIFEST"];
+    T.get(id as usize).filter(|t| !t.is_empty()).map_or(id.to_string(), |t| t.to_string())
+}
+/// Icons and bitmaps lack the headers a viewer needs.
+pub fn res_fix(ty: &str, s: Source) -> (&'static str, Source) {
+    let sz = s.len();
+    let Ok(b) = s.get(0, 40) else { return (if ty == "MANIFEST" { ".xml" } else { "" }, s) };
+    match ty {
+        "BITMAP" => {
+            let bits = le16(&b, 14);
+            let used = le32(&b, 32);
+            let old = le32(&b, 0) == 12;
+            let pal = if old {
+                if le16(&b, 10) <= 8 { 3u32 << le16(&b, 10) } else { 0 }
+            } else {
+                let n = if used != 0 { used } else if bits <= 8 { 1 << bits } else { 0 };
+                n.wrapping_mul(4).wrapping_add(if le32(&b, 16) == 3 && le32(&b, 0) == 40 { 12 } else { 0 })
+            };
+            let mut f = b"BM".to_vec();
+            f.extend_from_slice(&(sz as u32).wrapping_add(14).to_le_bytes());
+            f.extend_from_slice(&[0; 4]);
+            f.extend_from_slice(&le32(&b, 0).wrapping_add(14).wrapping_add(pal).to_le_bytes());
+            (".bmp", Concat::new(vec![Arc::new(f), s]))
+        }
+        "ICON" if b.starts_with(b"\x89PNG") => (".png", s),
+        "ICON" => {
+            let mut f = vec![0, 0, 1, 0, 1, 0, b[4], (le32(&b, 8) / 2) as u8, 0, 0, 1, 0, b[14], b[15]];
+            f.extend_from_slice(&(sz as u32).to_le_bytes());
+            f.extend_from_slice(&22u32.to_le_bytes());
+            (".ico", Concat::new(vec![Arc::new(f), s]))
+        }
+        "MANIFEST" => (".xml", s),
+        _ => ("", s),
+    }
+}
 pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = src.upto(0, 64 << 10)?;
     if !is_pe(&h) {
@@ -626,6 +663,15 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let nm = text(cstr(&s[..8]));
         a.add(Entry::file(nm, rs), Some(section(&src, ro, rs)));
     }
+    // Applications of .NET published as one file keep it all behind the end.
+    if src.len() > end {
+        for (i, _) in a.items.iter().enumerate().filter(|x| matches!(&*x.1.path, ".data" | ".rdata")) {
+            let Some(s) = &a.data[i] else { continue };
+            if let Some(at) = super::forks::dotnet_at(&src, secs[i].2, s.len().min(64 << 20)) {
+                return super::forks::dotnet(src.clone(), at);
+            }
+        }
+    }
     let rva = |v: u32| secs.iter().find(|s| v >= s.0 && v - s.0 < s.1).map(|s| s.2 + (v - s.0) as u64);
     // Resources: type / name / language
     let rr = le32(opt, dd + 16);
@@ -637,11 +683,7 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                     let n = le16(&src.upto(p, 2).unwrap_or_default(), 0) as usize;
                     return utf16le(&src.upto(p + 2, n * 2).unwrap_or_default()).replace('/', "_");
                 }
-                const T: [&str; 25] = ["", "CURSOR", "BITMAP", "ICON", "MENU", "DIALOG", "STRING", "FONTDIR", "FONT", "ACCELERATOR", "RCDATA", "MESSAGETABLE", "GROUP_CURSOR", "", "GROUP_ICON", "", "VERSION", "DLGINCLUDE", "", "PLUGPLAY", "VXD", "ANICURSOR", "ANIICON", "HTML", "MANIFEST"];
-                match T.get(id as usize) {
-                    Some(t) if lvl == 0 && !t.is_empty() => t.to_string(),
-                    _ => id.to_string(),
-                }
+                if lvl == 0 { res_name(id) } else { id.to_string() }
             };
             let list = |o: u32| -> Vec<(u32, u32)> {
                 let b = src.upto(ro + o as u64, 16).unwrap_or_default();
@@ -664,37 +706,9 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                         let ty = name(t, 0);
                         let mut nm = format!(".rsrc/{}{ty}/{}", if l != 0 && l != 1033 { format!("{l}/") } else { String::new() }, name(k, 1));
                         let mut s = section(&src, p, sz);
-                        // Icons and bitmaps lack the headers a viewer needs.
-                        match &*ty {
-                            "BITMAP" => {
-                                if let Ok(b) = s.get(0, 40) {
-                                    let bits = le16(&b, 14);
-                                    let used = le32(&b, 32);
-                                    let pal = if used != 0 { used } else if bits <= 8 { 1 << bits } else { 0 } * 4 + if le32(&b, 16) == 3 && le32(&b, 0) == 40 { 12 } else { 0 };
-                                    let mut f = b"BM".to_vec();
-                                    f.extend_from_slice(&(sz as u32 + 14).to_le_bytes());
-                                    f.extend_from_slice(&[0; 4]);
-                                    f.extend_from_slice(&(14 + le32(&b, 0) + pal).to_le_bytes());
-                                    s = Concat::new(vec![Arc::new(f), s]);
-                                    nm += ".bmp";
-                                }
-                            }
-                            "ICON" => {
-                                if let Ok(b) = s.get(0, 40.min(sz as usize)) {
-                                    if b.starts_with(b"\x89PNG") {
-                                        nm += ".png";
-                                    } else {
-                                        let mut f = vec![0, 0, 1, 0, 1, 0, b[4], (le32(&b, 8) / 2) as u8, 0, 0, 1, 0, b[14], b[15]];
-                                        f.extend_from_slice(&(sz as u32).to_le_bytes());
-                                        f.extend_from_slice(&22u32.to_le_bytes());
-                                        s = Concat::new(vec![Arc::new(f), s]);
-                                        nm += ".ico";
-                                    }
-                                }
-                            }
-                            "MANIFEST" => nm += ".xml",
-                            _ => {}
-                        }
+                        let (x, t) = res_fix(&ty, s);
+                        nm += x;
+                        s = t;
                         a.add(Entry::file(nm, s.len()), Some(s));
                     }
                 }

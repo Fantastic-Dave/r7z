@@ -5,6 +5,9 @@ pub mod iso;
 pub mod misc;
 pub mod apfs;
 pub mod extra;
+pub mod forks;
+pub mod json;
+pub mod fsx;
 pub mod old;
 pub mod rar;
 pub mod sevenz;
@@ -97,6 +100,22 @@ pub static FORMATS: &[Format] = &[
     f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
     f!("Hxs", &["hxs", "hxi", "hxr", "hxq", "hxw", "lit"], false, Some(|h| at(h, 0, b"ITOLITLS")), misc::open_hxs),
     f!("APFS", &["apfs"], false, Some(apfs::is_apfs), apfs::open),
+    f!("Asar", &["asar"], false, Some(forks::is_asar), forks::open_asar),
+    f!("GGUF", &["gguf"], false, Some(|h| at(h, 0, b"GGUF")), forks::open_gguf),
+    f!("SafeTensors", &["safetensors"], false, Some(forks::is_safetensors), forks::open_safetensors),
+    f!("DotNet", &["dotnet"], false, None, forks::open_dotnet),
+    f!("WASM", &["wasm"], false, Some(|h| at(h, 0, b"\0asm")), forks::open_wasm),
+    f!("NE", &["ne"], false, Some(forks::is_ne), forks::open_ne),
+    f!("LE", &["vxd", "386"], false, Some(forks::is_le), forks::open_le),
+    f!("Registry", &["hiv", "hve"], false, Some(|h| at(h, 0, b"regf")), forks::open_hive),
+    f!("PRI", &["pri"], false, Some(forks::is_pri), forks::open_pri),
+    f!("SxS", &["dcm", "dcn", "dcd", "dcs"], false, Some(|h| at(h, 0, b"DC") && matches!(h.get(2), Some(b'M' | b'N' | b'D' | b'S')) && h.get(3) == Some(&1)), forks::open_sxs),
+    f!("exFAT", &["exfat"], false, Some(|h| at(h, 3, b"EXFAT   ")), fsx::open_exfat),
+    f!("ROMFS", &["romfs"], false, Some(|h| at(h, 0, b"-rom1fs-")), fsx::open_romfs),
+    f!("UFS", &["ufs", "ffs"], false, Some(fsx::is_ufs), fsx::open_ufs),
+    f!("littlefs", &["lfs", "littlefs"], false, Some(fsx::is_lfs), fsx::open_lfs),
+    f!("ZealFS", &["zealfs"], false, None, fsx::open_zeal),
+    f!("ZFS", &["zfs", "zpool"], false, Some(fsx::is_zfs), fsx::open_zfs),
     f!("LVM", &["lvm"], false, Some(extra::is_lvm), extra::open_lvm),
     f!("LP", &["lpimg"], false, Some(|h| at(h, 4096, b"gDla\x34\0\0\0")), extra::open_lp),
     f!("AVB", &["avb"], false, None, extra::open_avb),
@@ -224,7 +243,7 @@ fn descend(mut a: Box<dyn Archive>, o: &OpenOpts) -> Box<dyn Archive> {
             break;
         }
         let Some(s) = a.inner().or((a.entries().len() == 1).then_some(0)).and_then(|i| a.source(i)) else { break };
-        let Ok(h) = s.upto(0, 40 << 10) else { break };
+        let Ok(h) = s.upto(0, 72 << 10) else { break };
         let Some(x) = FORMATS.iter().filter(|f| f.sig.map_or(false, |s| s(&h))).find_map(|f| guard(|| (f.open)(s.clone(), o)).ok()) else { break };
         outer = format!("{outer}{}{}", if outer.is_empty() { "" } else { " -> " }, a.kind());
         a = x;
@@ -238,7 +257,7 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         let f = by_name(n).ok_or_else(|| Error::Msg(format!("Unknown archive type: {n}")))?;
         return guard(|| (f.open)(src, o));
     }
-    let h = src.upto(0, 40 << 10)?;
+    let h = src.upto(0, 72 << 10)?;
     let ext = o.name.rsplit_once('.').map_or(String::new(), |x| x.1.to_ascii_lowercase());
     if let Some(a) = embedded(&src, &h, o) {
         return Ok(a);
