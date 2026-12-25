@@ -4,6 +4,8 @@ pub mod fs;
 pub mod iso;
 pub mod misc;
 pub mod apfs;
+pub mod erofs;
+pub mod ext;
 pub mod extra;
 pub mod forks;
 pub mod json;
@@ -15,6 +17,7 @@ pub mod sevenz_w;
 pub mod single;
 pub mod small;
 pub mod tar;
+pub mod text;
 pub mod wim;
 pub mod xz;
 pub mod zip;
@@ -145,6 +148,29 @@ pub static FORMATS: &[Format] = &[
     f!("Atr", &["atr"], false, Some(|h| at(h, 0, &[0x96, 0x02])), old::open_atr),
     f!("PackIce", &["pi9"], false, Some(old::is_packice), old::open_packice),
     f!("Ice", &["ice"], false, None, old::open_ice),
+    f!("StuffIt", &["sit", "sea"], false, Some(ext::is_sit), ext::open_sit),
+    f!("StuffItX", &["sitx"], false, Some(|h| at(h, 0, b"StuffIt!") || at(h, 0, b"StuffIt?")), ext::open_sitx),
+    f!("CompactPro", &["cpt"], false, Some(|h| h.len() > 8 && h[0] == 1), ext::open_cpt),
+    f!("PackIt", &["pit"], false, Some(ext::is_pit), ext::open_pit),
+    f!("BinHex", &["hqx"], false, Some(ext::is_hqx), ext::open_hqx),
+    f!("MacBinary", &["bin", "macbin"], false, Some(ext::is_macbin), ext::open_macbin),
+    f!("AppleSingle", &["as"], false, Some(|h| at(h, 0, &[0, 5, 0x16, 0]) || at(h, 0, &[0, 5, 0x16, 7])), ext::open_apple),
+    f!("Alz", &["alz"], false, Some(|h| at(h, 0, b"ALZ\x01")), ext::open_alz),
+    f!("Egg", &["egg"], false, Some(|h| at(h, 0, b"EGGA")), ext::open_egg),
+    f!("Lbr", &["lbr"], false, Some(|h| at(h, 0, b"\0           \0\0") && h.len() >= 128), ext::open_lbr),
+    f!("Crunch", &["czc", "zzz"], false, Some(|h| at(h, 0, &[0x76, 0xfe]) || at(h, 0, &[0x76, 0xfd])), ext::open_crunch),
+    f!("PowerPacker", &["pp"], false, Some(|h| at(h, 0, b"PP20")), ext::open_pp20),
+    f!("Inno", &[], false, None, ext::open_inno),
+    f!("InstallShieldZ", &[], false, Some(|h| at(h, 0, &[0x13, 0x5d, 0x65, 0x8c])), ext::open_isz),
+    f!("InstallShield", &[], false, None, ext::open_ismsi),
+    f!("AutoIt", &[], false, None, ext::open_autoit),
+    f!("Mail", &["eml", "mht", "mhtml", "mbox", "mbx"], false, None, ext::open_mail),
+    f!("Tnef", &["tnef"], false, Some(|h| at(h, 0, &[0x78, 0x9f, 0x3e, 0x22])), ext::open_tnef),
+    f!("PDF", &["pdf"], false, Some(|h| at(h, 0, b"%PDF-")), ext::open_pdf),
+    f!("OneNote", &["one"], false, Some(|h| at(h, 0, &[0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d])), ext::open_onenote),
+    f!("UUencode", &["uu", "uue", "xx", "xxe"], false, Some(text::is_uu), text::open_uu),
+    f!("yEnc", &["yenc", "ync", "ntx"], false, Some(text::is_yenc), text::open_yenc),
+    f!("EROFS", &["erofs"], false, Some(|h| at(h, 1024, &[0xe2, 0xe1, 0xf5, 0xe0])), erofs::open),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),

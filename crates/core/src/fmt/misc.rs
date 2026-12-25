@@ -726,6 +726,9 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if src.len() > end {
         let n = if co > end { co } else { src.len() } - end;
         let s = section(&src, end, n);
+        if let Some(x) = super::ext::in_program(&src, o) {
+            return Ok(x);
+        }
         if let Ok(x) = open_nsis(s.clone(), o) {
             return Ok(x);
         }
