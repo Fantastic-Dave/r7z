@@ -2,6 +2,7 @@ pub mod cab;
 pub mod disc;
 pub mod disk;
 pub mod fs;
+pub mod games;
 pub mod inno;
 pub mod ishield;
 pub mod iso;
@@ -13,6 +14,7 @@ pub mod extra;
 pub mod forks;
 pub mod json;
 pub mod fsx;
+pub mod more;
 pub mod old;
 pub mod rar;
 pub mod sevenz;
@@ -189,6 +191,20 @@ pub static FORMATS: &[Format] = &[
     f!("Isz", &["isz"], false, Some(|h| at(h, 0, b"IsZ!")), disc::open_isz),
     f!("Ecm", &["ecm"], false, Some(|h| at(h, 0, b"ECM\0")), disc::open_ecm),
     f!("Ewf", &["e01", "s01"], false, Some(|h| at(h, 0, b"EVF\x09\x0d\x0a\xff\0")), disc::open_ewf),
+    f!("rzip", &["rz"], false, Some(|h| at(h, 0, b"RZIP\x02")), more::open_rzip),
+    f!("lrzip", &["lrz", "tlrz"], false, Some(|h| at(h, 0, b"LRZI")), more::open_rzip),
+    f!("pbzx", &["pbzx"], false, Some(|h| at(h, 0, b"pbzx")), more::open_pbzx),
+    f!("LZFSE", &["lzfse", "lzvn"], false, Some(|h| at(h, 0, b"bvx2") || at(h, 0, b"bvx1") || at(h, 0, b"bvxn") || at(h, 0, b"bvx-")), more::open_lzfse),
+    f!("Mar", &["mar"], false, Some(|h| at(h, 0, b"MAR1")), more::open_mar),
+    f!("Warc", &["warc"], false, Some(|h| at(h, 0, b"WARC/")), more::open_warc),
+    f!("Pak", &["pak"], false, Some(|h| at(h, 0, b"PACK")), games::open_pak),
+    f!("Wad", &["wad"], false, Some(games::is_wad), games::open_wad),
+    f!("Grp", &["grp"], false, Some(|h| at(h, 0, b"KenSilverman")), games::open_grp),
+    f!("Vpk", &["vpk"], false, Some(|h| le32(h, 0) == 0x55aa1234), games::open_vpk),
+    f!("GtaImg", &["img"], false, Some(|h| at(h, 0, b"VER2")), games::open_img),
+    f!("Pck", &["pck"], false, Some(|h| at(h, 0, b"GDPC")), games::open_pck),
+    f!("Bsa", &["bsa"], false, Some(|h| at(h, 0, b"BSA\0") || at(h, 0, &[0, 1, 0, 0])), games::open_bsa),
+    f!("Ba2", &["ba2"], false, Some(|h| at(h, 0, b"BTDX")), games::open_ba2),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
@@ -217,6 +233,9 @@ pub fn extract(a: &mut dyn Archive, want: &[usize], sink: &mut dyn Sink) -> Resu
 fn embedded(src: &Source, h: &[u8], o: &OpenOpts) -> Option<Box<dyn Archive>> {
     if !(h.starts_with(b"MZ") || h.starts_with(b"\x7fELF")) {
         return None;
+    }
+    if let Ok(a) = guard(|| more::pyinstaller(src).or_else(|| more::appimage(src, h, o)).ok_or(Error::NotArchive)) {
+        return Some(a);
     }
     let mut pos = 0u64;
     let lim = src.len().min(64 << 20);

@@ -60,7 +60,7 @@ struct Journal {
     props: Vec<(String, String)>,
 }
 /// 20261225173000 as a time
-fn date(d: u64) -> Option<FileTime> {
+pub fn date(d: u64) -> Option<FileTime> {
     let (y, mo, da, h, mi, s) = (d / 10_000_000_000, d / 100_000_000 % 100, d / 1_000_000 % 100, d / 10000 % 100, d / 100 % 100, d % 100);
     if !(1601..3000).contains(&y) || !(1..=12).contains(&mo) || !(1..=31).contains(&da) {
         return None;
