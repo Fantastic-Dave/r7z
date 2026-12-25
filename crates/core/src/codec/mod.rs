@@ -14,3 +14,5 @@ pub mod par;
 pub mod ppmd;
 pub mod rar;
 pub mod zstd;
+pub mod zpaq;
+mod zpaq_tab;

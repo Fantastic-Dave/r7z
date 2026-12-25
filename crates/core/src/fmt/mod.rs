@@ -22,6 +22,7 @@ pub mod text;
 pub mod wim;
 pub mod xz;
 pub mod zip;
+pub mod zpaq;
 
 use crate::arc::*;
 use crate::error::*;
@@ -172,6 +173,7 @@ pub static FORMATS: &[Format] = &[
     f!("UUencode", &["uu", "uue", "xx", "xxe"], false, Some(text::is_uu), text::open_uu),
     f!("yEnc", &["yenc", "ync", "ntx"], false, Some(text::is_yenc), text::open_yenc),
     f!("EROFS", &["erofs"], false, Some(|h| at(h, 1024, &[0xe2, 0xe1, 0xf5, 0xe0])), erofs::open),
+    f!("Zpaq", &["zpaq"], false, Some(crate::codec::zpaq::is_start), zpaq::open),
     f!("Cue", &["cue"], false, None, disc::open_cue),
     f!("Gdi", &["gdi"], false, None, disc::open_gdi),
     f!("CloneCD", &["ccd"], false, None, disc::open_ccd),
@@ -316,6 +318,10 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
                 c.push(by_name(n).unwrap());
             }
         }
+    }
+    // Encrypted from the first byte: only the name tells.
+    if c.is_empty() && ext == "zpaq" {
+        c.push(by_name("Zpaq").unwrap());
     }
     // The extension breaks ties between formats that share a signature.
     c.sort_by_key(|f| !f.exts.contains(&&*ext));
