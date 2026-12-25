@@ -1,4 +1,10 @@
 [package]
-name = "tmp-sfx"
-version = "0.1.0"
-edition = "2021"
+name = "r7z-sfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Self-extracting stub for 7z archives"
+
+[dependencies]
+r7z-core = { path = "../core" }
+rpassword = "7"

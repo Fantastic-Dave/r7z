@@ -169,7 +169,6 @@ impl Bra {
                 self.mask = if d > 2 { 0 } else { mask >> d };
                 return i;
             }
-            prev = i;
             if d > 2 {
                 mask = 0;
             } else {

@@ -7,7 +7,7 @@ use crate::error::*;
 use crate::io::*;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
-use std::io::{self, Read, SeekFrom, Write};
+use std::io::{self, Read, SeekFrom};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

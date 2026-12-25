@@ -44,7 +44,6 @@ pub struct Args {
     pub streams: [Option<u8>; 3],
     pub show_time: bool,
     pub zone: bool,
-    pub bench_iters: u32,
 }
 fn bad<T>(s: &str) -> Result<T> {
     Err(Error::Msg(format!("Command line error: {s}")))
@@ -98,7 +97,6 @@ impl Args {
             streams: [None; 3],
             show_time: false,
             zone: true,
-            bench_iters: 1,
         };
         let mut pos: Vec<String> = Vec::new();
         let mut no_archive = false;

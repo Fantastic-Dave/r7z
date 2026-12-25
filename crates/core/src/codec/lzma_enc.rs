@@ -1,7 +1,6 @@
 //! LZMA and LZMA2 encoders. The optimal parser follows the one in 7-Zip's
 //! LzmaEnc.c, so ratios match the original at the same settings.
 use crate::error::*;
-use crate::io::*;
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 

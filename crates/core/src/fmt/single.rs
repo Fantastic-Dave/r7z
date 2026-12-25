@@ -6,7 +6,7 @@ use crate::codec::{bzip2, deflate, lzma_dec::*, lzma_enc, ppmd, zstd};
 use crate::error::*;
 use crate::io::*;
 use crate::util::*;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
 type Opener = Box<dyn Fn(&Source) -> Result<Rd> + Send + Sync>;
 pub struct Single {

@@ -1,5 +1,4 @@
 //! The .xz container.
-use crate::arc::*;
 use crate::codec::{filters::*, lzma_dec::*, lzma_enc::*, par};
 use crate::error::*;
 use crate::hash::Crc64;
