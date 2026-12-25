@@ -457,8 +457,9 @@ impl Ext {
                     p += (16 + nl).next_multiple_of(4);
                 }
             }
-            v.resize(size.min(1 << 16) as usize, 0);
-            return Ok(Arc::new(v));
+            // The nominal size may be larger; the rest reads as zeros.
+            let n = v.len() as u64;
+            return Ok(Extents::new(&(Arc::new(v) as Source), vec![(0, n.min(size), Some(0))], size));
         }
         let mut x = vec![];
         if fl & 0x80000 != 0 {
@@ -1004,7 +1005,7 @@ pub fn open_ntfs(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         let r = &recs[&n];
         let mut p = path(r.parent, &r.name);
-        if n < 24 {
+        if n < 24 || p.starts_with("$Extend/") {
             p = format!("[SYSTEM]/{p}");
         }
         let main = r.streams.iter().find(|s| s.0.is_empty());

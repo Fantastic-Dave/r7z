@@ -131,6 +131,55 @@ fn embedded(src: &Source, h: &[u8], o: &OpenOpts) -> Option<Box<dyn Archive>> {
     None
 }
 
+/// A disk image with one file system shows the file system itself, as 7-Zip
+/// does; the layers stay visible in the properties.
+struct Layered {
+    a: Box<dyn Archive>,
+    outer: String,
+}
+impl Archive for Layered {
+    fn kind(&self) -> &'static str {
+        self.a.kind()
+    }
+    fn entries(&self) -> &[Entry] {
+        self.a.entries()
+    }
+    fn info(&self) -> Vec<(String, String)> {
+        let mut v = vec![("Container".into(), self.outer.clone())];
+        v.extend(self.a.info());
+        v
+    }
+    fn warnings(&self) -> Vec<String> {
+        self.a.warnings()
+    }
+    fn stream(&self, i: usize) -> Result<Rd> {
+        self.a.stream(i)
+    }
+    fn extract(&mut self, want: &[usize], sink: &mut dyn Sink) -> Result<()> {
+        self.a.extract(want, sink)
+    }
+    fn source(&self, i: usize) -> Option<Source> {
+        self.a.source(i)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self.a.as_any()
+    }
+}
+fn descend(mut a: Box<dyn Archive>, o: &OpenOpts) -> Box<dyn Archive> {
+    let mut outer = String::new();
+    for _ in 0..4 {
+        if !matches!(a.kind(), "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "MBR" | "GPT" | "APM" | "Dmg") {
+            break;
+        }
+        let Some(s) = a.inner().or((a.entries().len() == 1).then_some(0)).and_then(|i| a.source(i)) else { break };
+        let Ok(h) = s.upto(0, 40 << 10) else { break };
+        let Some(x) = FORMATS.iter().filter(|f| f.sig.map_or(false, |s| s(&h))).find_map(|f| guard(|| (f.open)(s.clone(), o)).ok()) else { break };
+        outer = format!("{outer}{}{}", if outer.is_empty() { "" } else { " -> " }, a.kind());
+        a = x;
+    }
+    if outer.is_empty() { a } else { Box::new(Layered { a, outer }) }
+}
+
 /// Detect the format and open. `force` limits it to one format.
 pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
     if let Some(n) = force.filter(|n| !matches!(*n, "*" | "#")) {
@@ -157,7 +206,7 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
     let mut err = Error::NotArchive;
     for f in c {
         match guard(|| (f.open)(src.clone(), o)) {
-            Ok(a) => return Ok(a),
+            Ok(a) => return Ok(descend(a, o)),
             Err(e @ (Error::PasswordNeeded | Error::WrongPassword)) => return Err(e),
             Err(Error::NotArchive) => {}
             Err(e) => {
