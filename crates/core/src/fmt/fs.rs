@@ -1017,6 +1017,47 @@ impl Blocks for NtComp {
         if have == self.unit { Ok(b) } else { lznt1(&b, self.unit as usize) }
     }
 }
+/// Files packed by Windows itself ("compact /exe"): the data is in the stream
+/// "WofCompressedData", a table of chunk ends followed by the chunks.
+struct Wof {
+    raw: Source,
+    unit: u64,
+    size: u64,
+    lzx: bool,
+}
+impl Blocks for Wof {
+    fn block_size(&self) -> u64 {
+        self.unit
+    }
+    fn len(&self) -> u64 {
+        self.size
+    }
+    fn load(&self, i: u64) -> Result<Vec<u8>> {
+        let n = self.size.div_ceil(self.unit);
+        let w = if self.size >> 32 != 0 { 8 } else { 4 };
+        let end = |k: u64| -> Result<u64> {
+            if k == n {
+                return Ok(self.raw.len());
+            }
+            let b = if k == 0 { vec![0; 8] } else { self.raw.get((k - 1) * w, w as usize)? };
+            let v = if w == 8 { le64(&b, 0) } else { le32(&b, 0) as u64 };
+            v.checked_add((n - 1) * w).ok_or_else(|| bad("NTFS").into())
+        };
+        let (a, b) = (end(i)?, end(i + 1)?);
+        let want = self.unit.min(self.size - i * self.unit) as usize;
+        if b < a || b - a > want as u64 {
+            return data("NTFS");
+        }
+        let d = self.raw.get(a, (b - a) as usize)?;
+        if d.len() == want {
+            Ok(d)
+        } else if self.lzx {
+            crate::codec::msft::Lzx::new(15, true)?.chunk(&d, want, false)
+        } else {
+            crate::codec::msft::xpress_huff(&d, want)
+        }
+    }
+}
 struct Attr {
     ty: u32,
     name: String,
@@ -1182,8 +1223,11 @@ pub fn open_ntfs(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let mut en = Entry::default();
         let mut names: Vec<(u8, u64, String)> = vec![];
         let mut data: Vec<(String, Vec<Attr>)> = vec![];
+        let mut wof = None;
         for a in at {
             match (a.ty, &a.res) {
+                // Reparse point of a file packed on its own (provider 2).
+                (0xc0, Some(r)) if r.len() >= 24 && le32(r, 0) == 0x80000017 && le32(r, 12) == 2 => wof = Some(le32(r, 20)),
                 (0x10, Some(r)) if r.len() >= 36 => {
                     en.ctime = Some(le64(r, 0));
                     en.mtime = Some(le64(r, 8));
@@ -1206,13 +1250,25 @@ pub fn open_ntfs(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         names.sort_by_key(|x| x.0 == 2);
         let Some(first) = names.first().cloned() else { continue };
         let links = names.iter().skip(1).filter(|x| x.0 != 2).map(|x| (x.1, x.2.clone())).collect();
-        let streams = data
+        let mut streams: Vec<_> = data
             .into_iter()
             .map(|(k, v)| {
                 let (s, z, u) = build(v).unwrap_or((None, 0, 0));
                 (k, s, z, u)
             })
             .collect();
+        if let Some(alg) = wof.filter(|x| *x < 4) {
+            let raw = streams.iter().position(|s| s.0 == "WofCompressedData" && s.1.is_some());
+            if let (Some(r), Some(m)) = (raw, streams.iter().position(|s| s.0.is_empty())) {
+                let unit = [4096, 32768, 8192, 16384][alg as usize];
+                streams[m].3 = streams[r].3;
+                let (raw, size) = (streams[r].1.clone().unwrap(), streams[m].2);
+                if size > 0 {
+                    streams[m].1 = Some(Cached::new(Wof { raw, unit, size, lzx: alg == 1 }));
+                }
+                streams.remove(r);
+            }
+        }
         order.push(n);
         recs.insert(n, Rec { parent: first.1, name: first.2, dir: le16(&b, 22) & 2 != 0, e: en, streams, links });
     }
