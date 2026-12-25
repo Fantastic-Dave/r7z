@@ -66,7 +66,7 @@ fn put_varint(o: &mut Vec<u8>, mut v: u64) {
 /// Parsed block header: filters as (id, props), first one innermost to code.
 fn block_header(b: &[u8]) -> Result<(Option<u64>, Option<u64>, Vec<(u64, Vec<u8>)>)> {
     let n = b.len();
-    if !same(crc32fast::hash(&b[..n - 4]), le32(b, n - 4)) || b[1] & 0x3c != 0 {
+    if n < 8 || !same(crc32fast::hash(&b[..n - 4]), le32(b, n - 4)) || b[1] & 0x3c != 0 {
         return data("xz block header");
     }
     let b = &b[..n - 4];

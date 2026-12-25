@@ -71,8 +71,7 @@ struct Pax {
 }
 fn pax_time(v: &str) -> Option<u64> {
     let (s, f) = v.split_once('.').unwrap_or((v, ""));
-    let mut f = f.to_string();
-    f.truncate(9);
+    let mut f: String = f.chars().take_while(char::is_ascii_digit).take(9).collect();
     while f.len() < 9 {
         f.push('0');
     }

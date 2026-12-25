@@ -504,6 +504,9 @@ pub fn open_ext(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let mut desc = Vec::new();
     let meta_bg = if inc & 0x10 != 0 { le32(&s, 260) as usize } else { usize::MAX };
     let per = bs as usize / dsz;
+    if per == 0 {
+        return e("ext superblock");
+    }
     let mut g = 0;
     while g < groups {
         let k = g / per;

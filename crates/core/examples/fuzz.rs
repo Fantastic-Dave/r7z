@@ -196,6 +196,15 @@ fn main() {
             }
         }
     });
+    if secs == 0 {
+        // Replay the files as they are.
+        for (n, d) in corpus {
+            let t = Instant::now();
+            case(&n, d);
+            println!("{n}: {:.2} s", t.elapsed().as_secs_f64());
+        }
+        return;
+    }
     let mut seen: HashMap<String, u64> = HashMap::new();
     let t0 = Instant::now();
     let mut n = 0u64;

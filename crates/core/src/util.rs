@@ -197,9 +197,24 @@ pub fn cp437(b: &[u8]) -> String {
 /// UTF-8 if it is valid, else the DOS code page.
 pub fn text(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) => cp437(b),
+        Ok(s) => s.into(),
+        Err(_) => oem(b),
     }
+}
+/// Names from old DOS and Windows tools use the code page of the system.
+#[cfg(windows)]
+fn oem(b: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP};
+    let Ok(n) = i32::try_from(b.len()) else { return cp437(b) };
+    // Every code page yields at most one UTF-16 unit per byte.
+    let mut w = vec![0u16; b.len()];
+    // SAFETY: both buffers are `n` elements long, as stated.
+    let k = unsafe { MultiByteToWideChar(CP_OEMCP, 0, b.as_ptr(), n, w.as_mut_ptr(), n) };
+    if k <= 0 { cp437(b) } else { String::from_utf16_lossy(&w[..k as usize]) }
+}
+#[cfg(not(windows))]
+fn oem(b: &[u8]) -> String {
+    cp437(b)
 }
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()

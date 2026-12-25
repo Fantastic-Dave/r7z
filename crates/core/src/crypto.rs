@@ -133,6 +133,10 @@ impl SevenAes {
             return Ok(SevenAes { cycles: 0, salt: vec![], iv });
         }
         let cycles = (p[0] & 0x3f) as u32;
+        // 2^cycles hash rounds: more than this is an attempt to hang us.
+        if cycles > 24 && cycles != 0x3f {
+            return unsup("7zAES key strength");
+        }
         if p[0] & 0xc0 == 0 {
             return Ok(SevenAes { cycles, salt: vec![], iv });
         }
@@ -143,9 +147,6 @@ impl SevenAes {
         let il = (p[0] >> 6 & 1) as usize + (p[1] & 15) as usize;
         if p.len() != 2 + sl + il {
             return data("7zAES properties");
-        }
-        if cycles > 24 && cycles != 0x3f {
-            return unsup("7zAES key strength");
         }
         iv[..il].copy_from_slice(&p[2 + sl..]);
         Ok(SevenAes { cycles, salt: p[2..2 + sl].to_vec(), iv })
