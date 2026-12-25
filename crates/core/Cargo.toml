@@ -44,7 +44,7 @@ exav-unpack = { version = "0.0.4", default-features = false, features = ["ishiel
 r7z-uharc = { path = "../uharc" }
 r7z-oldarc = { path = "../oldarc" }
 r7z-rpf9 = { path = "../rpf9" }
-oozextract = { version = "0.5.8", default-features = false }
+r7z-ooz = { path = "../ooz" }
 anyhow = "1"
 
 [target.'cfg(windows)'.dependencies]

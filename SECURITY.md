@@ -31,6 +31,9 @@ All parsers and decoders of r7z itself are safe Rust. `unsafe` appears in eight 
 | LZ4 blocks with invented sizes (BSA) | 1.6 GB reserved | No more than LZ4 can produce |
 | ZPAQ programs that never end | Hang | Each byte of data buys a limited number of steps |
 | Panics inside libraries | Rest of the archive lost | Confined to the file they happen in |
+| GTA VI tables sharing one list of pieces | Gigabytes for a small archive | Lists together cannot outgrow the table |
+| Unreal pak names sharing one long record, or invented sizes | The same | A budget for the whole index; sizes are checked against the file |
+| Oodle data with an invented size | Up to 4 GB reserved for a few KB | Room is made only as far as the data goes on |
 | Cue sheets and the like naming any neighbour | Its contents shown as a track | Only names of disc images are followed |
 
 Already in place: names are stripped of roots, drives, `..`, stream names and reserved device names; links are created after all files; nothing is ever written through a link; existing files are unlinked rather than overwritten; new files are created exclusively; the file manager asks before running programs from an archive and passes the "downloaded from the internet" mark on.
@@ -40,6 +43,7 @@ Already in place: names are stripped of roots, drives, `..`, stream names and re
 - `crates/core/tests/attacks.rs`: archives that try to escape the output folder in the ways above.
 - `crates/core/examples/fuzz.rs`: mutates archives of every format, with header checksums disabled so the damage reaches the parsers, and reports panics, hangs and memory use. About 2.7 million cases over some 570 files were run; the last 1.1 million, after these fixes, found nothing new.
 - For the formats added later, another 440,000 cases or so over 525 files of the new formats, and 220,000 more on the old ones; the last 450,000, after the fixes, found nothing new.
+- For the Rockstar and Unreal formats and Oodle, another 1.5 million cases over some 155 files. Since the last fixes only bounds checks inside the Oodle decoder came up, which end that one file.
 - `cargo audit`: no known vulnerabilities in the dependencies. One, `chrono`, is reported as no longer maintained.
 
 Fuzzer: `RUSTFLAGS="--cfg r7z_fuzz" cargo run --release --example fuzz -- <seconds> <seed> <out folder> <corpus folder>`

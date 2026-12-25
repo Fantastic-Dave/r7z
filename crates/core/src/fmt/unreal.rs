@@ -271,15 +271,15 @@ impl Ver {
         let method = b >> 23 & 63;
         let packed = if method != 0 { num(29)? } else { size };
         let n = b >> 6 & 0xffff;
+        if n > 1 && n as usize > c.0.len() / 4 {
+            return Err(dat("the index ends early"));
+        }
         let mut i = Item { at, packed, size, method, flags: (b >> 22 & 1) as u8, block, ..Default::default() };
         i.blocks = vec![(0, 0); n as usize];
         let mut p = self.record(&i);
         if n == 1 && i.flags & 1 == 0 {
             i.blocks[0] = (p, p.saturating_add(packed));
         } else {
-            if n as usize > c.0.len() / 4 {
-                return Err(dat("the index ends early"));
-            }
             for x in &mut i.blocks {
                 let l = c.u32()? as u64;
                 *x = (p, p + l);
@@ -363,14 +363,19 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let small = c.take(small)?;
         let k = c.count(48)?;
         let big = (0..k).map(|_| ver.item(&mut c)).collect::<Result<Vec<_>>>()?;
-        let one = |i: i32| -> Result<Option<Item>> {
-            if i >= 0 {
-                ver.small_item(&mut Cur(small.get(i as usize..).ok_or_else(|| dat("index"))?)).map(Some)
+        // Names may share a record, but all of them the same long one would
+        // take more memory than the archive has bytes.
+        let mut budget = d.len() + (1 << 16);
+        let mut one = |i: i32| -> Result<Option<Item>> {
+            let x = if i >= 0 {
+                Some(ver.small_item(&mut Cur(small.get(i as usize..).ok_or_else(|| dat("index"))?))?)
             } else if i == i32::MIN {
-                Ok(None) // deleted
+                None // deleted
             } else {
-                Ok(big.get(-(i + 1) as usize).cloned())
-            }
+                big.get(-(i + 1) as usize).filter(|b| b.blocks.len() <= budget).cloned()
+            };
+            budget = budget.checked_sub(x.as_ref().map_or(0, |x| x.blocks.len().saturating_sub(1))).ok_or_else(|| dat("the index repeats itself"))?;
+            Ok(x)
         };
         match tree {
             Some((at, len)) => {
@@ -488,6 +493,9 @@ impl Archive for Pak {
         let hash = own.and_then(|o| o.hash).or(r.hash).filter(|h| *h != [0; 20]);
         if r.method == 0 {
             // Uncompressed data goes through in pieces.
+            if r.at.saturating_add(head).saturating_add(r.size) > self.src.len() {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+            }
             r.block = 1 << 17;
             r.blocks = (0..r.size.div_ceil(1 << 17)).map(|i| (head + (i << 17), head + ((i + 1) << 17).min(r.size))).collect();
         } else if r.blocks.is_empty() && r.size > 0 {

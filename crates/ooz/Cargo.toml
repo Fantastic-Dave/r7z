@@ -1,0 +1,10 @@
+[package]
+name = "r7z-ooz"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Oodle decoder, vendored from oozextract"
+
+[dependencies]
+bytemuck = "1.19"
+wide = "0.7.28"

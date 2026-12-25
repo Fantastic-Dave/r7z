@@ -692,13 +692,25 @@ pub fn oodle(d: &[u8], size: usize) -> Result<Vec<u8>> {
         return data("Oodle");
     }
     check_mem(size as u64)?;
-    super::calm(|| {
-        let mut o = vec![0; size];
-        match oozextract::Extractor::new().read_from_slice(d, &mut o) {
-            Ok(n) if n == size => Ok(o),
-            _ => data("Oodle"),
+    let run = |size: usize| {
+        super::calm(|| {
+            let mut o = vec![0; size];
+            match r7z_ooz::Extractor::new().read_from_slice(d, &mut o) {
+                Ok(n) if n == size => Ok(o),
+                _ => data("Oodle"),
+            }
+        })
+    };
+    if size > d.len().saturating_mul(64) {
+        // An unlikely size: see that the data goes on before making room for
+        // more. Whole blocks of 256 KB can be unpacked on their own.
+        let mut n = 64 << 20;
+        while n < size {
+            run(n)?;
+            n *= 4;
         }
-    })
+    }
+    run(size)
 }
 pub fn open_rpf8(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = s.get(0, 16)?;

@@ -1,7 +1,8 @@
 Third-party components of r7z
 
-Vendored in the source: uharc-rs (crates/uharc, MIT), unarc-rs (crates/oldarc, MIT or Apache-2.0).
-Formats written after: 7-Zip and 7-Zip ZS (LGPL-2.1-or-later), NanaZip (MIT), XADMaster (LGPL-2.1-or-later), libzpaq (public domain), innoextract (zlib), unshield, exav-unpack and opticaldiscs (MIT).
+Vendored in the source: uharc-rs (crates/uharc, MIT), unarc-rs (crates/oldarc, MIT or Apache-2.0), vicerpf-core (crates/rpf9, MIT), oozextract (crates/ooz, MIT).
+Included data: GTA VI entry names found by vicerpf (assets/names, MIT); GTA V cipher tables, still encrypted, from rpf-archive (crates/core/src/fmt/keys/ng.dat, Unlicense).
+Formats written after: 7-Zip and 7-Zip ZS (LGPL-2.1-or-later), NanaZip (MIT), XADMaster (LGPL-2.1-or-later), libzpaq (public domain), innoextract (zlib), unshield, exav-unpack and opticaldiscs (MIT), rpf-archive and rage-cli (Unlicense), librdr3 (MIT, Copyright (c) 2023 Dylan Ascencio), repak and retoc (MIT, Copyright Truman Kilen, spuds and Archengius).
 The newtua crates are LGPL-3.0-or-later, so the programs as a whole are under LGPL version 3 or later; the source code of r7z itself stays LGPL-2.1-or-later.
 
 accesskit 0.25.2: MIT OR Apache-2.0 https://github.com/AccessKit/accesskit
@@ -11,6 +12,7 @@ aes 0.9.4: MIT OR Apache-2.0 https://github.com/RustCrypto/block-ciphers
 ahash 0.8.17: MIT OR Apache-2.0 https://github.com/tkaitchuck/ahash
 alloc-no-stdlib 3.0.0: BSD-3-Clause https://github.com/dropbox/rust-alloc-no-stdlib
 alloc-stdlib 0.3.0: BSD-3-Clause https://github.com/dropbox/rust-alloc-no-stdlib
+anyhow 1.0.105: MIT OR Apache-2.0 https://github.com/dtolnay/anyhow
 apfs 0.5.2: MIT https://github.com/Dil4rd/dpp
 apple-lzbitmap 0.1.0: MIT https://github.com/Dil4rd/dpp
 arboard 3.7.0: MIT OR Apache-2.0 https://github.com/1Password/arboard
@@ -23,8 +25,8 @@ bitstream-io 4.10.0: MIT/Apache-2.0 https://github.com/tuffy/bitstream-io
 blake3 1.8.9: CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception https://github.com/BLAKE3-team/BLAKE3
 block-buffer 0.10.4: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 block-buffer 0.12.3: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
-block-padding 0.4.2: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 block-padding 0.3.3: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
+block-padding 0.4.2: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 blowfish 0.10.0: MIT OR Apache-2.0 https://github.com/RustCrypto/block-ciphers
 brotli 9.1.6: BSD-3-Clause AND MIT https://github.com/dropbox/rust-brotli
 brotli-decompressor 6.4.2: BSD-3-Clause/MIT https://github.com/dropbox/rust-brotli-decompressor
@@ -33,14 +35,14 @@ bytemuck_derive 1.12.1: Zlib OR Apache-2.0 OR MIT https://github.com/Lokathor/by
 byteorder 1.5.1: Unlicense OR MIT https://github.com/BurntSushi/byteorder
 byteorder-lite 0.1.0: Unlicense OR MIT https://github.com/image-rs/byteorder-lite
 bzip2-rs 0.1.2: MIT/Apache-2.0 https://github.com/paolobarbolini/bzip2-rs
-cbc 0.2.1: MIT OR Apache-2.0 https://github.com/RustCrypto/block-modes
 cbc 0.1.2: MIT OR Apache-2.0 https://github.com/RustCrypto/block-modes
+cbc 0.2.1: MIT OR Apache-2.0 https://github.com/RustCrypto/block-modes
 cfg-if 1.0.5: MIT OR Apache-2.0 https://github.com/rust-lang/cfg-if
 chacha20 0.9.1: Apache-2.0 OR MIT https://github.com/RustCrypto/stream-ciphers
 chd 0.4.0: BSD-3-Clause https://github.com/SnowflakePowered/chd-rs
 chrono 0.4.46: MIT OR Apache-2.0 https://github.com/chronotope/chrono
-cipher 0.5.3: MIT OR Apache-2.0 https://github.com/RustCrypto/traits
 cipher 0.4.4: MIT OR Apache-2.0 https://github.com/RustCrypto/traits
+cipher 0.5.3: MIT OR Apache-2.0 https://github.com/RustCrypto/traits
 claxon 0.4.3: Apache-2.0 https://github.com/ruuda/claxon
 clipboard-win 5.5.1: BSL-1.0 https://github.com/DoumanAsh/clipboard-win
 cmpfs 0.1.3: MIT https://github.com/Dil4rd/dpp
@@ -50,8 +52,8 @@ const-oid 0.10.3: Apache-2.0 OR MIT https://github.com/RustCrypto/formats
 constant_time_eq 0.6.2: CC0-1.0 OR MIT-0 OR Apache-2.0 https://codeberg.org/cesarb/constant_time_eq
 core_detect 1.0.0: MIT/Apache-2.0 https://github.com/thomcc/core_detect
 cpubits 0.1.1: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
-cpufeatures 0.3.2: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 cpufeatures 0.2.17: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
+cpufeatures 0.3.2: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 crc 3.4.0: MIT OR Apache-2.0 https://github.com/mrhooray/crc-rs.git
 crc-catalog 2.5.0: MIT OR Apache-2.0 https://github.com/akhilles/crc-catalog.git
 crc16 0.4.0: MIT https://github.com/blackbeam/rust-crc16
@@ -95,8 +97,8 @@ flate2 1.1.11: MIT OR Apache-2.0 https://github.com/rust-lang/flate2-rs
 foldhash 0.2.0: Zlib https://github.com/orlp/foldhash
 font-types 0.12.7: MIT OR Apache-2.0 https://github.com/googlefonts/fontations
 generic-array 0.14.7: MIT https://github.com/fizyk20/generic-array.git
-getrandom 0.4.4: MIT OR Apache-2.0 https://github.com/rust-random/getrandom
 getrandom 0.2.17: MIT OR Apache-2.0 https://github.com/rust-random/getrandom
+getrandom 0.4.4: MIT OR Apache-2.0 https://github.com/rust-random/getrandom
 glifo 0.5.0: Apache-2.0 OR MIT https://github.com/linebender/vello
 glow 0.17.0: MIT OR Apache-2.0 OR Zlib https://github.com/grovesNL/glow
 glutin 0.32.3: Apache-2.0 https://github.com/rust-windowing/glutin
@@ -111,8 +113,8 @@ hmac 0.12.1: MIT OR Apache-2.0 https://github.com/RustCrypto/MACs
 hybrid-array 0.4.16: MIT OR Apache-2.0 https://github.com/RustCrypto/hybrid-array
 image 0.25.10: MIT OR Apache-2.0 https://github.com/image-rs/image
 indexmap 2.15.0: Apache-2.0 OR MIT https://github.com/indexmap-rs/indexmap
-inout 0.2.6: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 inout 0.1.4: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
+inout 0.2.6: MIT OR Apache-2.0 https://github.com/RustCrypto/utils
 itertools 0.15.0: MIT OR Apache-2.0 https://github.com/rust-itertools/itertools
 keccak 0.1.6: Apache-2.0 OR MIT https://github.com/RustCrypto/sponges/tree/master/keccak
 kurbo 0.13.2: Apache-2.0 OR MIT https://github.com/linebender/kurbo
@@ -123,11 +125,11 @@ litrs 1.1.0: MIT OR Apache-2.0 https://github.com/LukasKalbertodt/litrs
 lock_api 0.4.14: MIT OR Apache-2.0 https://github.com/Amanieu/parking_lot
 log 0.4.35: MIT OR Apache-2.0 https://github.com/rust-lang/log
 lzfse_rust 0.2.1: MIT OR Apache-2.0 https://github.com/shampoofactory/lzfse_rust
-lzma-rust2 0.25.0: Apache-2.0 https://github.com/hasenbanck/lzma-rust2/
 lzma-rust2 0.22.0: Apache-2.0 https://github.com/hasenbanck/lzma-rust2/
+lzma-rust2 0.25.0: Apache-2.0 https://github.com/hasenbanck/lzma-rust2/
 lzvn-core 0.1.3: Apache-2.0 https://github.com/SecurityRonin/lzvn
-md-5 0.11.0: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 md-5 0.10.6: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
+md-5 0.11.0: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 md2 0.10.2: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 md4 0.10.2: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 memchr 2.8.4: Unlicense OR MIT https://github.com/BurntSushi/memchr
@@ -170,6 +172,7 @@ rpassword 7.5.5: Apache-2.0 https://github.com/conradkleinespel/rpassword
 rtoolbox 0.0.8: Apache-2.0 https://github.com/conradkleinespel/rtoolbox
 rustc-hash 1.1.0: Apache-2.0/MIT https://github.com/rust-lang-nursery/rustc-hash
 rustc-hash 2.1.5: Apache-2.0 OR MIT https://github.com/rust-lang/rustc-hash
+safe_arch 0.7.4: Zlib OR Apache-2.0 OR MIT https://github.com/Lokathor/safe_arch
 salsa20 0.10.2: MIT OR Apache-2.0 https://github.com/RustCrypto/stream-ciphers
 salzweg 0.1.4: MIT https://github.com/redwarp/lzw
 scopeguard 1.2.0: MIT OR Apache-2.0 https://github.com/bluss/scopeguard
@@ -177,8 +180,8 @@ scrypt 0.11.0: MIT OR Apache-2.0 https://github.com/RustCrypto/password-hashes/t
 self_cell 1.3.0: Apache-2.0 OR GPL-2.0-only https://github.com/Voultapher/self_cell
 serde 1.0.230: MIT OR Apache-2.0 https://github.com/serde-rs/serde
 serde_core 1.0.230: MIT OR Apache-2.0 https://github.com/serde-rs/serde
-sha1 0.11.0: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 sha1 0.10.7: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
+sha1 0.11.0: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 sha2 0.10.9: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 sha2 0.11.3: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
 sha3 0.10.9: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
@@ -226,6 +229,7 @@ wgpu-hal 30.0.2: MIT OR Apache-2.0 https://github.com/gfx-rs/wgpu
 wgpu-naga-bridge 30.0.2: MIT OR Apache-2.0 https://github.com/gfx-rs/wgpu
 wgpu-types 30.0.2: MIT OR Apache-2.0 https://github.com/gfx-rs/wgpu
 whirlpool 0.10.4: MIT OR Apache-2.0 https://github.com/RustCrypto/hashes
+wide 0.7.33: Zlib OR Apache-2.0 OR MIT https://github.com/Lokathor/wide
 windows 0.62.2: MIT OR Apache-2.0 https://github.com/microsoft/windows-rs
 windows-collections 0.3.2: MIT OR Apache-2.0 https://github.com/microsoft/windows-rs
 windows-core 0.62.2: MIT OR Apache-2.0 https://github.com/microsoft/windows-rs
@@ -484,7 +488,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-adler2, ctrlc, glow, once_cell, pin-project-lite, proc-macro2, quote, rustc-hash, serde, serde_core, smol_str, syn, thiserror, thiserror-impl, tinyvec, unicode-ident
+adler2, anyhow, ctrlc, glow, once_cell, pin-project-lite, proc-macro2, quote, rustc-hash, serde, serde_core, smol_str, syn, thiserror, thiserror-impl, tinyvec, unicode-ident
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -511,7 +515,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-aes, ahash, arrayvec, bit-set, bit-vec, bitflags, bitreader, bitstream-io, block-buffer, block-padding, blowfish, bytemuck, bytemuck_derive, bzip2-rs, cbc, cfg-if, chacha20, cipher, claxon, codespan-reporting, const-oid, core_detect, cpubits, cpufeatures, crc16, crypto-common, ctr, digest, document-features, either, encoding_rs, equivalent, euclid, flate2, glow, hashbrown, hmac, hybrid-array, indexmap, inout, itertools, keccak, kurbo, lock_api, log, lzma-rust2, lzvn-core, md-5, md2, md4, multiversion_no_op, nohash-hasher, num-derive, num-traits, once_cell, parking_lot, parking_lot_core, pbkdf2, peniko, png, polycool, renderdoc-sys, ripemd, rustc-hash, salsa20, scopeguard, scrypt, self_cell, sha1, sha2, sha3, sm3, smallvec, smol_str, stable_deref_trait, static_assertions, streebog, tinyvec, unarc-rs, unicode-bidi, unicode-normalization, unicode-properties, unicode-segmentation, unicode-width, uuid, weezl, whirlpool, zune-core, zune-jpeg
+aes, ahash, arrayvec, bit-set, bit-vec, bitflags, bitreader, bitstream-io, block-buffer, block-padding, blowfish, bytemuck, bytemuck_derive, bzip2-rs, cbc, cfg-if, chacha20, cipher, claxon, codespan-reporting, const-oid, core_detect, cpubits, cpufeatures, crc16, crypto-common, ctr, digest, document-features, either, encoding_rs, equivalent, euclid, flate2, glow, hashbrown, hmac, hybrid-array, indexmap, inout, itertools, keccak, kurbo, lock_api, log, lzma-rust2, lzvn-core, md-5, md2, md4, multiversion_no_op, nohash-hasher, num-derive, num-traits, once_cell, parking_lot, parking_lot_core, pbkdf2, peniko, png, polycool, renderdoc-sys, ripemd, rustc-hash, safe_arch, salsa20, scopeguard, scrypt, self_cell, sha1, sha2, sha3, sm3, smallvec, smol_str, stable_deref_trait, static_assertions, streebog, tinyvec, unarc-rs, unicode-bidi, unicode-normalization, unicode-properties, unicode-segmentation, unicode-width, uuid, weezl, whirlpool, zune-core, zune-jpeg
 
 Apache License
                         Version 2.0, January 2004
@@ -888,7 +892,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-arboard, color, constant_time_eq, fdeflate, fearless_simd, fearless_simd_macros, glifo, half, image, linebender_resource_handle, litrs, miniz_oxide, naga, naga-types, pin-project-lite, proc-macro2, quote, raw-window-handle, rpassword, rtoolbox, rustc-hash, serde, serde_core, simdutf8, syn, thiserror, thiserror-impl, unicode-ident, vello_common, vello_cpu, wgpu, wgpu-core, wgpu-core-deps-windows-linux-android, wgpu-hal, wgpu-naga-bridge, wgpu-types
+anyhow, arboard, color, constant_time_eq, fdeflate, fearless_simd, fearless_simd_macros, glifo, half, image, linebender_resource_handle, litrs, miniz_oxide, naga, naga-types, pin-project-lite, proc-macro2, quote, raw-window-handle, rpassword, rtoolbox, rustc-hash, serde, serde_core, simdutf8, syn, thiserror, thiserror-impl, unicode-ident, vello_common, vello_cpu, wgpu, wgpu-core, wgpu-core-deps-windows-linux-android, wgpu-hal, wgpu-naga-bridge, wgpu-types
 
 Apache License
                            Version 2.0, January 2004
@@ -10459,6 +10463,84 @@ uharc-rs
 MIT License
 
 Copyright (c) 2026 James Carruthers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+safe_arch, wide
+
+Copyright (c) 2020 Daniel "Lokathor" Gee.
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+==============================================================================
+safe_arch
+
+MIT License
+
+Copyright (c) 2023 Daniel "Lokathor" Gee.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+vicerpf-core
+
+MIT License
+
+Copyright (c) 2026 Ethan Aldrich
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+oozextract
+
+MIT License
+
+Copyright (c) the oozextract contributors (https://github.com/lvlvllvlvllvlvl/oozextract)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

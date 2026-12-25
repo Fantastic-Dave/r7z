@@ -23,8 +23,25 @@ Explorer's right-click menu: in `r7zfm`, Tools > Explorer right-click menu (or `
 - **Discs:** iso, udf, bin/cue, img/ccd, mdf/mds, nrg, cdi, gdi, chd, cso, zso, isz, ecm
 - **Disks and images:** dmg, vhd, vhdx (also with a parent), vmdk, vdi, qcow, E01, adf, hdf, d64, t64, atr; mbr, gpt, apm, lvm, Android super and vbmeta, UEFI firmware
 - **File systems:** ntfs (also files packed by `compact /exe`), fat, exfat, ext2-4, hfs+, apfs, zfs, ufs, squashfs, cramfs, erofs, romfs, littlefs, zealfs
-- **Games:** pak, wad, grp, vpk, bsa, ba2, GTA img, Godot pck
+- **Games:** Rockstar rpf (GTA IV, V and VI, Red Dead Redemption 1 and 2, Max Payne 3, Midnight Club) and img, Unreal Engine pak and utoc/ucas, Quake pak, wad, grp, vpk, bsa, ba2, Godot pck
 - **Mail, documents, data:** eml, mht, mbox, winmail.dat, pdf (embedded streams), chm, hxs, OneNote, swf, flv, registry hives, pri, gguf, safetensors, uuencode, xxencode, yEnc, base64, Intel hex
+
+### Encrypted game archives
+
+r7z has no game's keys in it. It looks for them in your own copy of the game.
+
+| Archive | Where the key comes from |
+|---|---|
+| GTA V, GTA IV, Red Dead Redemption, Max Payne 3 | The game's program (`GTA5.exe`, `GTAIV.exe`, `RDR.exe` ...). FiveM's and other open archives need none |
+| GTA VI | `game_scarlett_master.exe` (Xbox Series) or a decrypted `eboot.bin` (PS5) |
+| Red Dead Redemption 2 | A key file made by another tool, such as rage-cli or Swage: most keys exist only while the game runs. Only the PC version |
+| Unreal Engine | The game's AES key, 64 hexadecimal digits or Base64, given as the password |
+
+The program is found by itself if it is in the archive's folder or one above it. Its place is then kept in `games.txt`, so archives elsewhere open too. Otherwise enter its path where the password is asked for (`-p<path>` on the command line). Key files can also go into a `keys` folder, and Unreal keys into `keys/unreal.txt`, one a line. `keys` and `names` folders are looked for beside r7z and in its settings folder (`%APPDATA%\r7z`, `~/.config/r7z`).
+
+GTA VI and Red Dead Redemption 2 archives hold no file names, only hashes of them. `names/gta6.txt.zst` beside r7z has the 787,000 that vicerpf found (about 80% of the files); a list of your own can be put there as `rdr2.txt`. A list made by vicerpf on the same computer is used too.
+
+GTA V resources come out as RSC7 files, those of GTA VI and Red Dead Redemption 2 as unpacked RSC8 files. Unreal assets come out as they are stored; IoStore's are not converted back to the older kind.
 
 `r7z i` lists all names and extensions; `-t<name>` forces one.
 
@@ -32,7 +49,7 @@ Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLA
 
 ### Tested only with files made for the purpose
 
-No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc. Not tried on any file at all: StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names.
+No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas. (Unreal pak was tested with files from Epic's own tool, Oodle with real samples.) Not tried on any file at all: StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
 
 ### Not there
 
@@ -43,6 +60,7 @@ No original file was at hand for these, so expect the odd surprise: Inno Setup b
 - The uninstaller that NSIS builds on the user's machine is not reconstructed
 - Compressed wim output (wim is written uncompressed); creating most of the formats above
 - Updating multi-volume archives
+- Writing game archives; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
 - A shell extension DLL and drag-and-drop out of the file manager window; `7z.dll` for use by other programs
 
 ## Building
