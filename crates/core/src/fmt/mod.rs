@@ -95,6 +95,7 @@ pub static FORMATS: &[Format] = &[
     f!("Nsis", &["nsis"], false, None, misc::open_nsis),
     f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
     f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
+    f!("Hxs", &["hxs", "hxi", "hxr", "hxq", "hxw", "lit"], false, Some(|h| at(h, 0, b"ITOLITLS")), misc::open_hxs),
     f!("APFS", &["apfs"], false, Some(apfs::is_apfs), apfs::open),
     f!("LVM", &["lvm"], false, Some(extra::is_lvm), extra::open_lvm),
     f!("LP", &["lpimg"], false, Some(|h| at(h, 4096, b"gDla\x34\0\0\0")), extra::open_lp),

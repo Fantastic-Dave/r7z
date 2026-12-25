@@ -354,7 +354,9 @@ pub struct Chm {
     at: Vec<(usize, u64)>,
     src: Source,
     base: u64,
-    lzx: Option<Arc<ChmLzx>>,
+    /// By section number; `None` is stored or unknown.
+    lzx: Vec<Option<Arc<ChmLzx>>>,
+    kind: &'static str,
 }
 struct ChmLzx {
     data: Source,
@@ -402,6 +404,30 @@ impl ReadAt for ChmLzx {
         self.size
     }
 }
+/// Entries of a listing chunk: name, section, offset, size.
+type ChmRaw = Vec<(String, u64, u64, u64)>;
+fn chm_list(b: &[u8], mut p: usize, end: usize, raw: &mut ChmRaw) -> Result<()> {
+    let b = b.get(..end).ok_or(Error::Data("CHM directory".into()))?;
+    let e = || Error::Data("CHM directory".into());
+    let vi = |p: &mut usize| -> Result<u64> {
+        let mut v = 0u64;
+        loop {
+            let x = *b.get(*p).ok_or_else(e)?;
+            *p += 1;
+            v = v << 7 | (x & 0x7f) as u64;
+            if x & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+    };
+    while p < end {
+        let l = vi(&mut p)? as usize;
+        let nm = text(b.get(p..p.saturating_add(l)).ok_or_else(e)?);
+        p += l;
+        raw.push((nm, vi(&mut p)?, vi(&mut p)?, vi(&mut p)?));
+    }
+    Ok(())
+}
 pub fn open_chm(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = src.get(0, 0x60)?;
     if &h[..4] != b"ITSF" {
@@ -418,57 +444,103 @@ pub fn open_chm(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if !(64..=1 << 20).contains(&cs) {
         return data("CHM directory");
     }
-    let mut c = Chm { items: vec![], at: vec![], src: src.clone(), base, lzx: None };
-    let mut raw: Vec<(String, u64, u64, u64)> = vec![];
+    let mut raw = vec![];
     for i in 0..n {
         let b = src.get(dir + hl + i * cs, cs as usize)?;
-        if &b[..4] != b"PMGL" {
-            continue;
-        }
-        let end = cs as usize - le32(&b, 4).min(cs as u32 - 20) as usize;
-        let mut p = 20;
-        let vi = |p: &mut usize| -> Result<u64> {
-            let mut v = 0u64;
-            loop {
-                let x = *b[..end].get(*p).ok_or(Error::Data("CHM directory".into()))?;
-                *p += 1;
-                v = v << 7 | (x & 0x7f) as u64;
-                if x & 0x80 == 0 {
-                    return Ok(v);
-                }
-            }
-        };
-        while p < end {
-            let l = vi(&mut p)? as usize;
-            let nm = text(b[..end].get(p..p + l).ok_or(Error::Data("CHM directory".into()))?);
-            p += l;
-            raw.push((nm, vi(&mut p)?, vi(&mut p)?, vi(&mut p)?));
+        if &b[..4] == b"PMGL" {
+            chm_list(&b, 20, cs as usize - le32(&b, 4).min(cs as u32 - 20) as usize, &mut raw)?;
         }
     }
-    let get = |n: &str| raw.iter().find(|r| r.0 == n && r.1 == 0).map(|r| section(&src, base + r.2, r.3));
-    let pre = "::DataSpace/Storage/MSCompressed/";
-    if let (Some(d), Some(ctl), Some(rt)) = (
-        get(&format!("{pre}Content")),
-        get(&format!("{pre}ControlData")),
-        get(&format!("{pre}Transform/{{7FC28940-9D31-11D0-9B27-00A0C91E9C7C}}/InstanceData/ResetTable")),
-    ) {
-        let k = ctl.get(0, 28)?;
-        let mul = if le32(&k, 8) == 2 { 0x8000 } else { 1 };
-        let (ri, ws) = (le32(&k, 12) as u64 * mul, le32(&k, 16) as u64 * mul);
-        let r = rt.get(0, 0x28)?;
-        let cnt = le32(&r, 4) as usize;
-        let t = rt.get(le32(&r, 12) as u64, cnt * 8)?;
-        if &k[4..8] == b"LZXC" && ws.is_power_of_two() && ri >= 1 << 15 {
-            c.lzx = Some(Arc::new(ChmLzx {
-                data: d,
-                offs: t.chunks_exact(8).map(|x| le64(x, 0)).collect(),
-                window: ws.trailing_zeros(),
-                // The interval counts from the window size up.
-                reset: ri >> 15,
-                size: le64(&r, 0x10),
-                cur: Mutex::new(None),
-            }));
+    chm_open("Chm", src, base, raw)
+}
+/// Microsoft Help 2 (.hxs): the same idea with other headers.
+pub fn open_hxs(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let h = src.get(0, 0x28)?;
+    if &h[..8] != b"ITOLITLS" || le32(&h, 8) != 1 {
+        return Err(Error::NotArchive);
+    }
+    let (hs, n) = (le32(&h, 12) as u64, le32(&h, 16));
+    if hs != 0x28 || n != 5 {
+        return data("HXS header");
+    }
+    let t = src.get(hs, 80 + 0xa0)?;
+    let post = hs + 80;
+    let caol = post + le32(&t, 80 + 4) as u64;
+    let c = src.get(caol, 12)?;
+    if &c[..4] != b"CAOL" {
+        return data("HXS header");
+    }
+    if le32(&c, 8) != 0x50 {
+        return unsup("HXS index file");
+    }
+    let c = src.get(caol, 0x50)?;
+    if &c[0x30..0x34] != b"ITSF" {
+        return data("HXS header");
+    }
+    let base = le64(&c, 0x40);
+    let (d, dl) = (le64(&t, 16), le64(&t, 24));
+    let ih = src.get(d, 0x20)?;
+    if &ih[..4] != b"IFCM" {
+        return data("HXS directory");
+    }
+    let (cs, n) = (le32(&ih, 8) as u64, le32(&ih, 0x18) as u64);
+    if !(64..=1 << 20).contains(&cs) || n.saturating_mul(cs) > dl {
+        return data("HXS directory");
+    }
+    let mut raw = vec![];
+    for i in 0..n {
+        let b = src.get(d + 0x20 + i * cs, cs as usize)?;
+        if &b[..4] == b"AOLL" {
+            chm_list(&b, 0x30, (cs as usize).saturating_sub(le32(&b, 4) as usize).max(0x30), &mut raw)?;
         }
+    }
+    chm_open("Hxs", src, base, raw)
+}
+fn chm_open(kind: &'static str, src: Source, base: u64, raw: ChmRaw) -> Result<Box<dyn Archive>> {
+    let mut by_name = std::collections::HashMap::new();
+    for r in raw.iter().filter(|r| r.1 == 0) {
+        by_name.entry(r.0.as_str()).or_insert((r.2, r.3));
+    }
+    let get = |n: &str| by_name.get(n).map(|r| section(&src, base.wrapping_add(r.0), r.1));
+    let mut c = Chm { kind, items: vec![], at: vec![], src: src.clone(), base, lzx: vec![None] };
+    // The name list says how each numbered section is packed.
+    let mut names = vec!["Uncompressed".to_string(), "MSCompressed".into()];
+    if let Some(l) = get("::DataSpace/NameList") {
+        let b = l.upto(0, 1 << 16)?;
+        let mut p = 4;
+        names.clear();
+        for _ in 0..le16(&b.get(..4).unwrap_or(&[0; 4]), 2) {
+            let Some(h) = b.get(p..p + 2) else { break };
+            let k = le16(h, 0) as usize * 2;
+            names.push(utf16le(b.get(p + 2..p + 2 + k).unwrap_or(b"")));
+            p += k + 4;
+        }
+    }
+    const LZX: [&str; 2] = ["{7FC28940-9D31-11D0-9B27-00A0C91E9C7C}", "{0A9007C6-4076-11D3-8789-0000F8105754}"];
+    for n in names.iter().skip(1) {
+        let pre = format!("::DataSpace/Storage/{n}/");
+        let mut z = None;
+        let rt = LZX.iter().find_map(|g| get(&format!("{pre}Transform/{g}/InstanceData/ResetTable")));
+        if let (Some(d), Some(ctl), Some(rt)) = (get(&format!("{pre}Content")), get(&format!("{pre}ControlData")), rt) {
+            // Control data of any encryption comes after that of LZX.
+            let k = ctl.get(0, 28)?;
+            let mul = if le32(&k, 8) >= 2 { 0x8000 } else { 1 };
+            let (ri, ws) = (le32(&k, 12) as u64 * mul, le32(&k, 16) as u64 * mul);
+            if &k[4..8] == b"LZXC" && ws.is_power_of_two() && ri >= 1 << 15 && rt.len() >= 0x28 {
+                let r = rt.get(0, 0x28)?;
+                let t = rt.get(le32(&r, 12) as u64, le32(&r, 4) as usize * 8)?;
+                z = Some(Arc::new(ChmLzx {
+                    data: d,
+                    offs: t.chunks_exact(8).map(|x| le64(x, 0)).collect(),
+                    window: ws.trailing_zeros(),
+                    // The interval counts from the window size up.
+                    reset: ri >> 15,
+                    size: le64(&r, 0x10),
+                    cur: Mutex::new(None),
+                }));
+            }
+        }
+        c.lzx.push(z);
     }
     for (nm, s, o, l) in raw {
         // Names that do not start with a slash are internal.
@@ -486,7 +558,7 @@ pub fn open_chm(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
 }
 impl Archive for Chm {
     fn kind(&self) -> &'static str {
-        "Chm"
+        self.kind
     }
     fn entries(&self) -> &[Entry] {
         &self.items
@@ -499,8 +571,7 @@ impl Archive for Chm {
         let n = self.items[i].size.unwrap_or(0);
         match s {
             0 => Some(section(&self.src, self.base + o, n)),
-            1 => self.lzx.clone().map(|l| section(&(l as Source), o, n)),
-            _ => None,
+            s => self.lzx.get(s)?.clone().map(|l| section(&(l as Source), o, n)),
         }
     }
     fn stream(&self, i: usize) -> Result<Rd> {
