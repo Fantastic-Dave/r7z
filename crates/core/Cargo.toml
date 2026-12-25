@@ -1,0 +1,28 @@
+[package]
+name = "r7z-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "7-Zip's archive formats and codecs, rewritten in Rust"
+
+[dependencies]
+aes = "0.8"
+cbc = "0.1"
+ctr = "0.9"
+sha1 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+blake2 = "0.10"
+md-5 = "0.10"
+sha3 = "0.10"
+crc32fast = "1"
+ruzstd = "0.8"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+getrandom = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_Security", "Win32_System_IO", "Win32_Globalization"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
