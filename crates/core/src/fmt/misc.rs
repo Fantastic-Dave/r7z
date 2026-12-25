@@ -715,6 +715,13 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             }
         }
     }
+    // The section itself would be in the way of the folder of its contents.
+    if a.items.iter().any(|e| e.path.starts_with(".rsrc/")) {
+        if let Some(i) = a.items.iter().position(|e| e.path == ".rsrc") {
+            a.items.remove(i);
+            a.data.remove(i);
+        }
+    }
     // Signature, then anything appended behind the last section.
     let (co, cl) = (le32(opt, dd + 32) as u64, le32(opt, dd + 36) as u64);
     if co != 0 && co + cl <= src.len() {
@@ -727,7 +734,7 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let n = if co > end { co } else { src.len() } - end;
         let s = section(&src, end, n);
         if let Some(x) = super::ext::in_program(&src, o) {
-            return Ok(x);
+            return x;
         }
         if let Ok(x) = open_nsis(s.clone(), o) {
             return Ok(x);

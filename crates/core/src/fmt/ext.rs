@@ -511,7 +511,6 @@ macro_rules! ex {
         }
     };
 }
-ex!(open_inno, "Inno", Inno);
 ex!(open_isz, "InstallShieldZ", IshieldZ);
 ex!(open_ismsi, "InstallShield", IshieldMsi);
 ex!(open_egg, "Egg", Egg);
@@ -521,14 +520,21 @@ ex!(open_pdf, "PDF", Pdf);
 ex!(open_autoit, "AutoIt", Autoit);
 ex!(open_onenote, "OneNote", OneNote);
 /// An installer inside a program.
-pub fn in_program(s: &Source, o: &OpenOpts) -> Option<Box<dyn Archive>> {
+pub fn in_program(s: &Source, o: &OpenOpts) -> Option<Result<Box<dyn Archive>>> {
+    match super::inno::open(s.clone(), o) {
+        Ok(a) => return Some(Ok(a)),
+        Err(Error::NotArchive) => {}
+        // A password is asked for; other trouble must not hide the program.
+        Err(e @ (Error::PasswordNeeded | Error::WrongPassword | Error::Msg(_))) => return Some(Err(e)),
+        Err(_) => {}
+    }
     let b: Arc<Bytes> = Arc::new(Bytes(s.clone(), Default::default()));
     let f = ex::detect(&*b)?;
     match f {
-        ex::Format::Inno => open_inno(s.clone(), o),
         ex::Format::IshieldMsi => open_ismsi(s.clone(), o),
         ex::Format::Autoit => open_autoit(s.clone(), o),
         _ => return None,
     }
     .ok()
+    .map(Ok)
 }

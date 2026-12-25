@@ -2,6 +2,7 @@ pub mod cab;
 pub mod disc;
 pub mod disk;
 pub mod fs;
+pub mod inno;
 pub mod iso;
 pub mod misc;
 pub mod apfs;
@@ -162,7 +163,7 @@ pub static FORMATS: &[Format] = &[
     f!("Lbr", &["lbr"], false, Some(|h| at(h, 0, b"\0           \0\0") && h.len() >= 128), ext::open_lbr),
     f!("Crunch", &["czc", "zzz"], false, Some(|h| at(h, 0, &[0x76, 0xfe]) || at(h, 0, &[0x76, 0xfd])), ext::open_crunch),
     f!("PowerPacker", &["pp"], false, Some(|h| at(h, 0, b"PP20")), ext::open_pp20),
-    f!("Inno", &[], false, None, ext::open_inno),
+    f!("Inno", &[], false, None, inno::open),
     f!("InstallShieldZ", &[], false, Some(|h| at(h, 0, &[0x13, 0x5d, 0x65, 0x8c])), ext::open_isz),
     f!("InstallShield", &[], false, None, ext::open_ismsi),
     f!("AutoIt", &[], false, None, ext::open_autoit),
