@@ -8,7 +8,7 @@ use crate::io::*;
 use crate::util::*;
 use std::io::{self, Read, Write};
 
-type Opener = Box<dyn Fn(&Source) -> Result<Rd> + Send + Sync>;
+pub type Opener = Box<dyn Fn(&Source) -> Result<Rd> + Send + Sync>;
 pub struct Single {
     kind: &'static str,
     src: Source,
@@ -46,7 +46,7 @@ pub fn inner_name(name: &str, exts: &[(&str, &str)]) -> String {
     }
     if name.is_empty() { "data".into() } else { format!("{name}~") }
 }
-fn mk(kind: &'static str, src: Source, mut e: Entry, method: &str, open: Opener) -> Single {
+pub fn mk(kind: &'static str, src: Source, mut e: Entry, method: &str, open: Opener) -> Single {
     e.packed = Some(src.len());
     e.method = method.into();
     Single { kind, src, items: vec![e], open, props: vec![] }

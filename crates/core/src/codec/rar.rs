@@ -1,4 +1,4 @@
-//! RAR decompression (versions 2, 3, 5 and 7).
+//! RAR decompression (versions 1.5, 2, 3, 5 and 7).
 //!
 //! This follows 7-Zip's decoders, which carry the "unRAR restriction": the
 //! code may be used to decompress RAR archives but not to develop a RAR
@@ -9,6 +9,9 @@ use crate::error::*;
 use crate::io::*;
 use std::collections::VecDeque;
 use std::io::{self, Read};
+
+#[path = "rar1.rs"]
+mod rar1;
 
 #[derive(Clone)]
 enum Kind {
@@ -353,10 +356,12 @@ pub struct Rar {
     block_end: u64,
     last_block: bool,
     use_align: bool,
+    old: Box<rar1::Rar1>,
     ver: Ver,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ver {
+    V1,
     V2,
     V3,
     V5,
@@ -422,11 +427,13 @@ impl Rar {
             last_block: false,
             use_align: false,
             ver: Ver::V5,
+            old: Box::new(rar1::Rar1::new()),
         }
     }
     /// Begin the next file. `dict` is the window size.
     pub fn start(&mut self, inp: Rd, size: u64, dict: u64, solid: bool, ver: Ver) -> Result<()> {
         let dict = match ver {
+            Ver::V1 => 1 << 16,
             Ver::V2 => 1 << 20,
             Ver::V3 => 1 << 22,
             _ => dict.max(1 << 18),
@@ -458,7 +465,9 @@ impl Rar {
             self.esc = 2;
             self.progs.clear();
             self.last_prog = 0;
+            *self.old = rar1::Rar1::new();
         }
+        self.old.file();
         let r: io::Result<()> = match ver {
             Ver::V2 if !solid && size > 0 => self.tables2(),
             Ver::V3 if !solid || !self.tables => self.tables3().map(|go| self.done = !go),
@@ -474,6 +483,7 @@ impl Rar {
     }
     fn step(&mut self) -> io::Result<()> {
         match self.ver {
+            Ver::V1 => self.lz1()?,
             Ver::V2 => self.lz2()?,
             Ver::V3 => {
                 if self.ppm_on {
@@ -560,7 +570,9 @@ impl Rar {
             if self.f.pos >= end {
                 self.done = true;
                 // New tables may follow for the next solid file.
-                if self.b.inp.consumed() > 0 && !self.b.inp.at_end()? {
+                // Less than 7 bytes cannot hold them and are padding.
+                let _ = self.b.inp.ensure(8);
+                if (self.b.inp.end.saturating_sub(self.b.inp.pos)) * 8 + self.b.n as usize >= 56 {
                     self.b.fill()?;
                     if self.audio {
                         if self.mm[self.chan].msb(&mut self.b)? == 256 {

@@ -20,12 +20,12 @@ fn image(kind: &'static str, o: &OpenOpts, s: Source, props: Vec<(String, String
 /// crafted one cannot pull a neighbouring document into its contents.
 fn sibling(o: &OpenOpts, n: &str) -> Option<Source> {
     let x = n.rsplit_once('.')?.1.to_ascii_lowercase();
-    if !matches!(&*x, "img" | "raw" | "qcow" | "qcow2" | "vhd" | "avhd" | "vmdk" | "vdi") {
+    if !matches!(&*x, "img" | "raw" | "qcow" | "qcow2" | "vhd" | "avhd" | "vhdx" | "avhdx" | "vmdk" | "vdi") {
         return None;
     }
     (o.volumes)(n)
 }
-fn sniff(s: &Source) -> &'static str {
+pub fn sniff(s: &Source) -> &'static str {
     let h = s.upto(0, 40 << 10).unwrap_or_default();
     if super::fs::is_ntfs(&h) {
         "ntfs"
@@ -187,6 +187,8 @@ struct Mapped {
     parent: Option<Source>,
 }
 const HOLE: u64 = !0;
+/// Zeros even where there is a parent.
+const ZERO: u64 = !0 - 1;
 impl ReadAt for Mapped {
     fn read_at(&self, off: u64, b: &mut [u8]) -> io::Result<usize> {
         if off >= self.size || b.is_empty() {
@@ -196,6 +198,10 @@ impl ReadAt for Mapped {
         let n = (b.len() as u64).min(self.bs - o).min(self.size - off) as usize;
         let b = &mut b[..n];
         match self.map.get(i).copied().unwrap_or(HOLE) {
+            ZERO => {
+                b.fill(0);
+                Ok(n)
+            }
             HOLE => match &self.parent {
                 Some(p) if off < p.len() => {
                     let k = n.min((p.len() - off) as usize);
@@ -271,6 +277,12 @@ fn vhd(src: &Source, o: &OpenOpts, depth: u32) -> Result<(Source, &'static str)>
 }
 
 pub fn open_vhdx(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let (s, bs, log) = vhdx(src, o, 0)?;
+    let a = image("VHDX", o, s, vec![("Cluster Size".into(), bs.to_string())])?;
+    Ok(if log { Box::new(Warned(a, "The disk was not closed cleanly; recent changes in its log are not applied".into())) } else { a })
+}
+/// The disk, its block size and whether its log holds unsaved changes.
+fn vhdx(src: Source, o: &OpenOpts, depth: u32) -> Result<(Source, u64, bool)> {
     if src.get(0, 8)? != b"vhdxfile" {
         return Err(Error::NotArchive);
     }
@@ -301,6 +313,7 @@ pub fn open_vhdx(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let (Some(bat), Some(meta)) = (bat, meta) else { return data("VHDX regions") };
     let m = src.get(meta, 65536)?;
     let (mut bs, mut size, mut ss, mut has_parent) = (0u64, 0u64, 512u64, false);
+    let mut locator = (0, 0);
     for i in 0..le16(&m, 10).min(2047) as usize {
         let e = &m[32 + i * 32..64 + i * 32];
         let v = src.upto(meta + le32(e, 16) as u64, 16)?;
@@ -310,6 +323,7 @@ pub fn open_vhdx(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 has_parent = le32(&v, 4) & 2 != 0;
             }
             0x2fa54224 => size = le64(&v, 0),
+            0xa8d35f2d => locator = (le32(e, 16) as u64, le32(e, 20)),
             0x8141bf1d => ss = le32(&v, 0) as u64,
             _ => {}
         }
@@ -317,21 +331,63 @@ pub fn open_vhdx(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if !bs.is_power_of_two() || !(1 << 20..=1 << 28).contains(&bs) || !matches!(ss, 512 | 4096) {
         return data("VHDX metadata");
     }
+    let mut parent = None;
     if has_parent {
-        return unsup("VHDX differencing disk");
+        let l = src.get(meta + locator.0, (locator.1 as usize).min(1 << 20))?;
+        let mut names = vec![];
+        for i in 0..le16(&l, 18) as usize {
+            let Some(e) = l.get(20 + i * 12..32 + i * 12) else { break };
+            let s = |o: u32, n: u16| l.get(o as usize..o as usize + n as usize).map(utf16le).unwrap_or_default();
+            if matches!(&*s(le32(e, 0), le16(e, 8)), "relative_path" | "absolute_win32_path" | "volume_path") {
+                names.push(s(le32(e, 4), le16(e, 10)));
+            }
+        }
+        let p = names.iter().filter(|_| depth < 32).find_map(|n| sibling(o, n.rsplit(['\\', '/']).next()?)).ok_or(Error::Msg(format!("Missing parent disk: {}", names.first().map_or("", |n| n))))?;
+        parent = Some(vhdx(p, o, depth + 1)?.0);
     }
     let ratio = (1u64 << 23) * ss / bs;
     let b = src.get(bat.0, bat.1)?;
+    let entry = |i: u64| if (i * 8 + 8) as usize <= b.len() { Ok(le64(&b, i as usize * 8)) } else { data("VHDX block table") };
     let mut map = vec![];
+    if parent.is_none() {
+        for i in 0..size.div_ceil(bs) {
+            let e = entry(i + i / ratio)?;
+            map.push(if e & 7 == 6 { e >> 20 << 20 } else { HOLE });
+        }
+        return Ok((Arc::new(Mapped { src, bs, size, map, parent }), bs, log != [0; 16]));
+    }
+    // State 7 means a bitmap tells which sectors differ from the parent.
+    if size / ss > 1 << 32 {
+        return unsup("VHDX differencing disk of this size");
+    }
+    check_mem(size / ss * 8)?;
+    let k = bs / ss;
+    let mut bits = (!0, vec![]);
     for i in 0..size.div_ceil(bs) {
-        let e = le64(&b, ((i + i / ratio) * 8) as usize);
-        map.push(if e & 7 == 6 { e >> 20 << 20 } else { HOLE });
+        let e = entry(i + i / ratio)?;
+        let at = e >> 20 << 20;
+        if e & 7 == 7 {
+            let c = i / ratio;
+            if bits.0 != c {
+                let m = entry(c * (ratio + 1) + ratio)?;
+                bits = (c, if m & 7 == 6 { src.get(m >> 20 << 20, 1 << 20)? } else { return data("VHDX sector bitmap") });
+            }
+        }
+        for s in 0..k {
+            let n = i % ratio * k + s;
+            let on = match e & 7 {
+                6 => true,
+                7 => bits.1[(n / 8) as usize] >> (n % 8) & 1 == 1,
+                _ => false,
+            };
+            map.push(match e & 7 {
+                _ if on => at + s * ss,
+                2 | 3 => ZERO,
+                _ => HOLE,
+            });
+        }
     }
-    let mut a = image("VHDX", o, Arc::new(Mapped { src, bs, size, map, parent: None }), vec![("Cluster Size".into(), bs.to_string())])?;
-    if log != [0; 16] {
-        a = Box::new(Warned(a, "The disk was not closed cleanly; recent changes in its log are not applied".into()));
-    }
-    Ok(a)
+    Ok((Arc::new(Mapped { src, bs: ss, size, map, parent }), bs, log != [0; 16]))
 }
 struct Warned(Box<dyn Archive>, String);
 impl Archive for Warned {

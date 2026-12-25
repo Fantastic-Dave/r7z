@@ -3,6 +3,7 @@ pub mod disk;
 pub mod fs;
 pub mod iso;
 pub mod misc;
+pub mod extra;
 pub mod old;
 pub mod rar;
 pub mod sevenz;
@@ -93,6 +94,16 @@ pub static FORMATS: &[Format] = &[
     f!("Nsis", &["nsis"], false, None, misc::open_nsis),
     f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
     f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
+    f!("LVM", &["lvm"], false, Some(extra::is_lvm), extra::open_lvm),
+    f!("LP", &["lpimg"], false, Some(|h| at(h, 4096, b"gDla\x34\0\0\0")), extra::open_lp),
+    f!("AVB", &["avb"], false, None, extra::open_avb),
+    f!("TE", &["te"], false, Some(extra::is_te), extra::open_te),
+    f!("COFF", &["obj"], false, None, extra::open_coff),
+    f!("SWFc", &["swf"], false, Some(|h| at(h, 0, b"CWS") || at(h, 0, b"ZWS")), extra::open_swfc),
+    f!("SWF", &["swf"], false, Some(|h| at(h, 0, b"FWS") && h.len() > 8 && h[3] < 64), extra::open_swf),
+    f!("FLV", &["flv"], false, Some(|h| at(h, 0, b"FLV\x01")), extra::open_flv),
+    f!("UEFIc", &["scap", "cap"], false, Some(extra::is_capsule), extra::open_uefi),
+    f!("UEFIf", &["uefif", "fv"], false, Some(extra::is_fv), extra::open_uefi),
     f!("Uha", &["uha"], false, Some(|h| at(h, 0, b"UHA") && h.get(3).map_or(false, |v| *v < 0x10)), old::open_uha),
     f!("Ace", &["ace"], false, Some(|h| at(h, 7, b"**ACE**")), old::open_ace),
     f!("Zoo", &["zoo"], false, Some(|h| le32(h, 20) == 0xfdc4a7dc), old::open_zoo),
@@ -206,7 +217,7 @@ impl Archive for Layered {
 fn descend(mut a: Box<dyn Archive>, o: &OpenOpts) -> Box<dyn Archive> {
     let mut outer = String::new();
     for _ in 0..4 {
-        if !matches!(a.kind(), "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "MBR" | "GPT" | "APM" | "Dmg") {
+        if !matches!(a.kind(), "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "MBR" | "GPT" | "APM" | "Dmg" | "LVM" | "LP" | "AVB") {
             break;
         }
         let Some(s) = a.inner().or((a.entries().len() == 1).then_some(0)).and_then(|i| a.source(i)) else { break };
@@ -233,6 +244,9 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
     if h.starts_with(b"conectix") || c.is_empty() && src.len() > 512 {
         // Formats recognised by their last sector.
         let t = src.get(src.len() - 512, 512)?;
+        if t[448..].starts_with(b"AVBf\0\0\0\x01") {
+            c.push(by_name("AVB").unwrap());
+        }
         for (m, n) in [(&b"koly"[..], "Dmg"), (b"conectix", "VHD")] {
             if t.starts_with(m) || h.starts_with(b"conectix") && n == "VHD" {
                 c.push(by_name(n).unwrap());

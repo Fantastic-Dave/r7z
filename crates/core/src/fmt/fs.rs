@@ -15,17 +15,41 @@ fn e<T>(s: &str) -> Result<T> {
 // -------------------------------------------------------------- squashfs
 
 pub fn is_squash(h: &[u8]) -> bool {
-    h.starts_with(b"hsqs") || h.starts_with(b"sqsh")
+    [&b"hsqs"[..], b"sqsh", b"shsq", b"qshs"].iter().any(|m| h.starts_with(m)) && (1..=4).contains(&le16(h, 28).min(be16(h, 28)))
 }
 struct Sq {
     src: Source,
     comp: u16,
     bs: usize,
+    /// Versions 1 to 3, which came in both byte orders.
+    old: bool,
+    be: bool,
+    check: bool,
     frags: Vec<(u64, u32)>,
     cache: Mutex<Option<(u64, Arc<Vec<u8>>)>>,
 }
 impl Sq {
     fn unpack(&self, b: &[u8], max: usize) -> Result<Vec<u8>> {
+        if self.old && b.len() > 5 && (b[0] == 0x5d || b[0] == 0 && b[1] == 0x5d) {
+            // LZMA patches for old versions: with a normal header, or with
+            // only a marker byte in front of the data.
+            let std = |b: &[u8]| -> Result<Vec<u8>> {
+                let n = Some(le64(b, 5)).filter(|x| *x != !0);
+                let mut v = vec![];
+                LzmaDecoder::new(ByteIn::new(Box::new(io::Cursor::new(b.get(13..).unwrap_or(b"").to_vec()))), b, n)?.take(max as u64 + 1).read_to_end(&mut v)?;
+                Ok(v)
+            };
+            for x in [b, &b[1..]] {
+                if let Ok(v) = std(x) {
+                    if v.len() <= max && !v.is_empty() {
+                        return Ok(v);
+                    }
+                }
+            }
+            let mut v = vec![];
+            LzmaDecoder::new(ByteIn::new(Box::new(io::Cursor::new(b[1..].to_vec()))), &[0x5d, 0, 0, 0x80, 0], None)?.take(max as u64).read_to_end(&mut v)?;
+            return Ok(v);
+        }
         let c = || io::Cursor::new(b.to_vec());
         let mut v = Vec::new();
         let r: Rd = match self.comp {
@@ -45,10 +69,16 @@ impl Sq {
     }
     /// Metadata block: returns contents and the position after it.
     fn meta(&self, p: u64) -> Result<(Vec<u8>, u64)> {
-        let h = le16(&self.src.get(p, 2)?, 0);
-        let n = (h & 0x7fff) as usize;
-        let b = self.src.get(p + 2, n)?;
-        Ok((if h & 0x8000 != 0 { b } else { self.unpack(&b, 8192)? }, p + 2 + n as u64))
+        let h = self.src.get(p, 2)?;
+        let h = if self.be { be16(&h, 0) } else { le16(&h, 0) };
+        let mut n = (h & 0x7fff) as usize;
+        if n == 0 {
+            n = 0x8000;
+        }
+        // Checked images carry a marker byte before each block.
+        let p = p + 2 + self.check as u64;
+        let b = self.src.get(p, n)?;
+        Ok((if h & 0x8000 != 0 { b } else { self.unpack(&b, 8192)? }, p + n as u64))
     }
     fn table(&self, from: u64, to: u64) -> Result<(Vec<u8>, HashMap<u64, usize>)> {
         let (mut v, mut m, mut p) = (vec![], HashMap::new(), from);
@@ -149,14 +179,17 @@ impl Blocks for SqFile {
 }
 pub fn open_squash(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = src.get(0, 96)?;
+    if !is_squash(&h) {
+        return Err(Error::NotArchive);
+    }
     if &h[..4] != b"hsqs" || le16(&h, 28) != 4 {
-        return if is_squash(&h) { unsup(format!("SquashFS version {}.{}", le16(&h, 28), le16(&h, 30))) } else { Err(Error::NotArchive) };
+        return old_squash(src);
     }
     let bs = le32(&h, 12) as usize;
     if !bs.is_power_of_two() || bs > 1 << 20 {
         return e("SquashFS header");
     }
-    let mut fs = Sq { src: src.clone(), comp: le16(&h, 20), bs, frags: vec![], cache: Mutex::new(None) };
+    let mut fs = Sq { src: src.clone(), comp: le16(&h, 20), bs, old: false, be: false, check: false, frags: vec![], cache: Mutex::new(None) };
     let (root, used) = (le64(&h, 32), le64(&h, 40));
     let (it, dt, ft) = (le64(&h, 64), le64(&h, 72), le64(&h, 80));
     let nf = le32(&h, 16) as usize;
@@ -269,6 +302,203 @@ pub fn open_squash(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             3 | 10 => {
                 let n = le32(i, 20) as usize;
                 en.symlink = Some(text(i.get(24..24 + n).ok_or(Error::Data("SquashFS inode".into()))?));
+                en.mode = mode(0o120000);
+                a.add(en, None);
+            }
+            _ => {
+                en.mode = mode(match ty {
+                    4 | 11 => 0o060000,
+                    5 | 12 => 0o020000,
+                    6 | 13 => 0o010000,
+                    _ => 0o140000,
+                });
+                en.size = Some(0);
+                a.add(en, None);
+            }
+        }
+    }
+    a.done()
+}
+
+/// Versions 1 to 3: packed inodes in either byte order.
+fn old_squash(src: Source) -> Result<Box<dyn Archive>> {
+    let h = src.get(0, 0x77)?;
+    let be = matches!(&h[..4], b"sqsh" | b"shsq") && be16(&h, 28) < 4;
+    let g2 = |b: &[u8], o: usize| if be { be16(b, o) } else { le16(b, o) };
+    let g4 = |b: &[u8], o: usize| if be { be32(b, o) } else { le32(b, o) };
+    let g8 = |b: &[u8], o: usize| if be { be64(b, o) } else { le64(b, o) };
+    let bad = |w: &str| Error::Data(format!("SquashFS {w}"));
+    let ver = g2(&h, 28);
+    if !(1..=3).contains(&ver) {
+        return unsup(format!("SquashFS version {ver}"));
+    }
+    let v3 = ver == 3;
+    let bs = if ver == 1 { g2(&h, 0x20) as usize } else { g4(&h, 0x33) as usize };
+    if !bs.is_power_of_two() || !(4096..=1 << 20).contains(&bs) {
+        return e("SquashFS header");
+    }
+    let lg = bs.trailing_zeros();
+    let g = |a: usize, b: usize| if v3 { g8(&h, b) } else { g4(&h, a) as u64 };
+    let (uids, it, dt) = (g(0xc, 0x47), g(0x14, 0x57), g(0x18, 0x5f));
+    let gids = g(0x10, 0x4f);
+    let ft = if ver == 1 { uids } else { g(0x3b, 0x67) };
+    let nf = if ver == 1 { 0 } else { g4(&h, 0x37) as usize };
+    let mut fs = Sq { src: src.clone(), comp: 1, bs, old: true, be, check: h[0x24] & 4 != 0, frags: vec![], cache: Mutex::new(None) };
+    let mut dend = ft;
+    if nf > 0 {
+        let (es, ps) = if v3 { (16, 8) } else { (8, 4) };
+        let k = nf.div_ceil(8192 / es);
+        let ptr = src.get(ft, k * ps)?;
+        for i in 0..k {
+            let at = if v3 { g8(&ptr, i * 8) } else { g4(&ptr, i * 4) as u64 };
+            if i == 0 {
+                dend = at;
+            }
+            for f in fs.meta(at)?.0.chunks_exact(es) {
+                fs.frags.push(if v3 { (g8(f, 0), g4(f, 8)) } else { (g4(f, 0) as u64, g4(f, 4)) });
+            }
+        }
+    }
+    if it >= dt || dt > dend || dend > src.len() {
+        return e("SquashFS header");
+    }
+    let (inodes, im) = fs.table(it, dt)?;
+    let (dirs, dm) = fs.table(dt, dend)?;
+    let ids = |at: u64, n: u8| -> Vec<u32> { src.upto(at, n as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| g4(c, 0)).collect() };
+    let (uids, gids) = (ids(uids, h[0x25]), ids(gids, h[0x26]));
+    let fs = Arc::new(fs);
+    let mut a = Ranges::new("SquashFS");
+    a.props.push(("Version".into(), format!("{ver}.{}", g2(&h, 30))));
+    a.props.push(("Cluster Size".into(), bs.to_string()));
+    let ipos = |b: u64, o: u64| im.get(&b).map(|b| b + o as usize).ok_or(bad("inode"));
+    let root = g8(&h, 0x2b);
+    let mut stack = vec![(ipos(root >> 16 & 0xffff_ffff, root & 0xffff)?, String::new(), 0)];
+    while let Some((ip, path, depth)) = stack.pop() {
+        let mut i = inodes.get(ip..).ok_or(bad("inode"))?.to_vec();
+        i.truncate(64);
+        let short = i.len();
+        i.resize(64, 0);
+        if short < 4 || depth > 1000 {
+            return Err(bad("inode"));
+        }
+        let t = g2(&i, 0) as u32;
+        let (mut ty, perm) = if be { (t >> 12, t & 0xfff) } else { (t & 15, t >> 4) };
+        let (mut u, gi) = if ver > 1 { (i[2] as usize, i[3] as usize) } else if be { ((i[2] >> 4) as usize, (i[2] & 15) as usize) } else { ((i[2] & 15) as usize, (i[2] >> 4) as usize) };
+        if ver == 1 {
+            if ty == 0 {
+                ty = if be { i[3] >> 4 } else { i[3] & 15 } as u32;
+            } else {
+                u += (ty as usize - 1) / 5 * 16;
+                ty = (ty - 1) % 5 + 1;
+            }
+        }
+        // Where the time stamp of each kind sits.
+        let mt = match (ver, ty) {
+            (3, _) => Some(4),
+            (2, 2) => Some(4),
+            (2, 1) => Some(8),
+            (2, 8) => Some(9),
+            (1, 2) => Some(3),
+            (1, 1) => Some(7),
+            _ => None,
+        };
+        let mut en = Entry { path: path.clone(), mtime: mt.map(|o| from_unix(g4(&i, o) as i64, 0)), ..Default::default() };
+        if let Some(u) = uids.get(u) {
+            en.user = u.to_string();
+        }
+        en.group = if gi == if ver == 1 { 15 } else { 255 } { en.user.clone() } else { gids.get(gi).map_or(String::new(), |g| g.to_string()) };
+        let mode = |t: u32| Some(perm | t);
+        match ty {
+            1 | 8 => {
+                let long = ty == 8;
+                let (so, bo) = match (ver, long) {
+                    (1, _) => (3, 10),
+                    (2, false) => (4, 11),
+                    (2, true) => (4, 12),
+                    (_, false) => (16, 20),
+                    (_, true) => (16, 21),
+                };
+                let t = g4(&i, so);
+                let (sz, off) = match (long, be) {
+                    (false, true) => (t >> 13, t & 0x1fff),
+                    (false, false) => (t & 0x7ffff, t >> 19),
+                    (true, true) => (t >> 5, g2(&i, so + 3) as u32 & 0x1fff),
+                    (true, false) => (t & 0x7ffffff, g2(&i, so + 3) as u32 >> 3),
+                };
+                let mut blk = g4(&i, bo);
+                if !v3 {
+                    blk = if be { blk & 0xffffff } else { blk >> 8 };
+                }
+                en.is_dir = true;
+                en.mode = mode(0o040000);
+                if !path.is_empty() {
+                    a.add(en, None);
+                }
+                let sz = (sz as usize).saturating_sub(if v3 { 3 } else { 0 });
+                if sz == 0 {
+                    continue;
+                }
+                let st = dm.get(&(blk as u64)).ok_or(bad("directory"))? + off as usize;
+                let d = dirs.get(st..st + sz).ok_or(bad("directory"))?;
+                let (mut p, mut subs) = (0, vec![]);
+                let hl = if v3 { 9 } else { 4 };
+                while p + hl <= d.len() {
+                    let c = d[p] as usize + 1;
+                    let s = if v3 { g4(d, p + 1) } else if be { be32(d, p) & 0xffffff } else { le32(d, p) >> 8 };
+                    p += hl;
+                    for _ in 0..c {
+                        let q = d.get(p..p + 3).ok_or(bad("directory"))?;
+                        let o = if be { be16(q, 0) >> 3 } else { le16(q, 0) & 0x1fff };
+                        let n = q[2] as usize + 1;
+                        p += if v3 { 5 } else { 3 };
+                        let nm = text(cstr(d.get(p..p + n).ok_or(bad("directory"))?));
+                        p += n;
+                        subs.push((ipos(s as u64, o as u64)?, if path.is_empty() { nm } else { format!("{path}/{nm}") }, depth + 1));
+                    }
+                }
+                if a.items.len() + subs.len() > 10_000_000 {
+                    return e("SquashFS directory loop");
+                }
+                subs.reverse();
+                stack.extend(subs);
+            }
+            2 | 9 => {
+                let (st, size, fr, fo, bl) = match (ver, ty) {
+                    (1, _) => (g4(&i, 7) as u64, g4(&i, 11) as u64, !0, 0, 15),
+                    (2, _) => (g4(&i, 8) as u64, g4(&i, 20) as u64, g4(&i, 12), g4(&i, 16), 24),
+                    (_, 2) => (g8(&i, 12), g4(&i, 28) as u64, g4(&i, 20), g4(&i, 24), 32),
+                    _ => (g8(&i, 16), g8(&i, 32), g4(&i, 24), g4(&i, 28), 40),
+                };
+                let n = if fr == !0 { size.div_ceil(bs as u64) } else { size >> lg } as usize;
+                let w = if ver == 1 { 2 } else { 4 };
+                let l = inodes.get(ip + bl..).and_then(|x| x.get(..n.checked_mul(w)?)).ok_or(bad("inode"))?;
+                let (mut p, mut pk) = (st, 0);
+                let blocks = l
+                    .chunks_exact(w)
+                    .map(|c| {
+                        // Version 1 has 16-bit sizes with the flag on top.
+                        let v = if w == 2 {
+                            let v = g2(c, 0) as u32;
+                            let k = v & 0x7fff;
+                            (if k == 0 { 0x8000 } else { k }) | (v >> 15) << 24
+                        } else {
+                            g4(c, 0)
+                        };
+                        let k = (v & 0xffffff) as u64;
+                        p += k;
+                        pk += k;
+                        (p - k, v)
+                    })
+                    .collect();
+                en.size = Some(size);
+                en.packed = Some(pk);
+                en.mode = mode(0o100000);
+                a.add(en, Some(Cached::new(SqFile { fs: fs.clone(), size, blocks, frag: (fr != !0).then_some((fr as usize, fo as usize)) })));
+            }
+            3 | 10 => {
+                let o = [3, 4, 16][ver as usize - 1];
+                let n = g2(&i, o) as usize;
+                en.symlink = Some(text(inodes.get(ip + o + 2..ip + o + 2 + n).ok_or(bad("inode"))?));
                 en.mode = mode(0o120000);
                 a.add(en, None);
             }
@@ -617,7 +847,9 @@ pub fn open_ext(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
 // ------------------------------------------------------------------- fat
 
 pub fn is_fat(h: &[u8]) -> bool {
-    if h.len() < 512 || h[510..512] != [0x55, 0xaa] || !(h[0] == 0xeb || h[0] == 0xe9) {
+    // Atari floppies have neither the PC jump nor the boot signature.
+    let st = h.len() >= 512 && h[510..512] != [0x55, 0xaa] && (h[0] == 0x60 || h[0] == 0xe9 || h[0] == 0xeb) && le16(h, 11) == 512 && matches!(le16(h, 19), 320..=2880) && h[21] >= 0xf0;
+    if h.len() < 512 || !st && (h[510..512] != [0x55, 0xaa] || !(h[0] == 0xeb || h[0] == 0xe9)) {
         return false;
     }
     let bps = le16(h, 11);

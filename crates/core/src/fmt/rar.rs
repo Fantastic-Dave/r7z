@@ -608,7 +608,11 @@ impl RarArc {
         }
         match &d.enc {
             Enc::None => Ok((r, None)),
-            Enc::Old => unsup("RAR 2.0 encryption"),
+            Enc::Old => {
+                // Passwords of that time are single bytes.
+                let pw = oem(&self.opts.pw()?);
+                Ok((if d.ver < 20 { Box::new(Rar15Reader::new(r, &pw)) } else { Box::new(Rar20Reader::new(r, &pw)) }, None))
+            }
             Enc::V3(salt) => {
                 let pw = self.opts.pw()?;
                 let id = salt.map_or(vec![], |s| s.to_vec());
@@ -654,6 +658,7 @@ impl RarArc {
             return Ok((Some(Box::new(Exact { r, left: size })), chk));
         }
         let ver = match d.ver {
+            13..=15 => Ver::V1,
             20 | 26 => Ver::V2,
             29 | 36 => Ver::V3,
             50 => Ver::V5,
@@ -820,4 +825,8 @@ impl Archive for RarArc {
         }
         Ok(())
     }
+}
+fn oem(s: &str) -> Vec<u8> {
+    let up: String = (128..=255u8).map(|b| cp437(&[b])).collect();
+    s.chars().map(|c| if c.is_ascii() { c as u8 } else { up.chars().position(|u| u == c).map_or(b'?', |p| p as u8 + 128) }).collect()
 }

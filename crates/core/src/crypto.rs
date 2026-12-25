@@ -563,3 +563,124 @@ impl Read for XChaChaReader {
         Ok(n)
     }
 }
+
+// ------------------------------------------------------------- old RAR
+
+/// RAR 2.0 to 2.8: a 32 round Feistel cipher with a password made table.
+pub struct Rar20Reader {
+    r: Rd,
+    k: [u32; 4],
+    t: [u8; 256],
+    buf: Vec<u8>,
+    at: usize,
+}
+#[rustfmt::skip]
+const SUBST20: [u8; 256] = [
+    215, 19, 149, 35, 73, 197, 192, 205, 249, 28, 16, 119, 48, 221, 2, 42, 232, 1, 177, 233, 14, 88, 219, 25, 223, 195, 244, 90, 87, 239, 153, 137,
+    255, 199, 147, 70, 92, 66, 246, 13, 216, 40, 62, 29, 217, 230, 86, 6, 71, 24, 171, 196, 101, 113, 218, 123, 93, 91, 163, 178, 202, 67, 44, 235,
+    107, 250, 75, 234, 49, 167, 125, 211, 83, 114, 157, 144, 32, 193, 143, 36, 158, 124, 247, 187, 89, 214, 141, 47, 121, 228, 61, 130, 213, 194, 174, 251,
+    97, 110, 54, 229, 115, 57, 152, 94, 105, 243, 212, 55, 209, 245, 63, 11, 164, 200, 31, 156, 81, 176, 227, 21, 76, 99, 139, 188, 127, 17, 248, 51,
+    207, 120, 189, 210, 8, 226, 41, 72, 183, 203, 135, 165, 166, 60, 98, 7, 122, 38, 155, 170, 69, 172, 252, 238, 39, 134, 59, 128, 236, 27, 240, 80,
+    131, 3, 85, 206, 145, 79, 154, 142, 159, 220, 201, 133, 74, 64, 20, 129, 224, 185, 138, 103, 173, 182, 43, 34, 254, 82, 198, 151, 231, 180, 58, 10,
+    118, 26, 102, 12, 50, 132, 22, 191, 136, 111, 162, 179, 45, 4, 148, 108, 161, 56, 78, 126, 242, 222, 15, 175, 146, 23, 33, 241, 181, 190, 77, 225,
+    0, 46, 169, 186, 68, 95, 237, 65, 53, 208, 253, 168, 9, 18, 100, 52, 116, 184, 160, 96, 109, 37, 30, 106, 140, 104, 150, 5, 204, 117, 112, 84,
+];
+impl Rar20Reader {
+    pub fn new(r: Rd, pw: &[u8]) -> Self {
+        let mut s = Rar20Reader { r, k: [0xd3a3b879, 0x3f6d12f7, 0x7515a235, 0xa4e7f123], t: SUBST20, buf: vec![], at: 0 };
+        let mut p = [0u8; 128];
+        let n = pw.len().min(127);
+        p[..n].copy_from_slice(&pw[..n]);
+        let low = |x: u32| crc1(0, x as u8) as u8;
+        for j in 0..256u32 {
+            for i in (0..n).step_by(2) {
+                let (mut a, b) = (low((p[i] as u32).wrapping_sub(j)), low(p[i + 1] as u32 + j));
+                let mut k = 1;
+                while a != b {
+                    s.t.swap(a as usize, (a as usize + i + k) & 255);
+                    a = a.wrapping_add(1);
+                    k += 1;
+                }
+            }
+        }
+        for i in (0..n).step_by(16) {
+            let mut b: [u8; 16] = p[i..i + 16].try_into().unwrap();
+            s.block(&mut b, true);
+        }
+        s
+    }
+    fn block(&mut self, b: &mut [u8], enc: bool) {
+        let mut keep = [0; 16];
+        keep.copy_from_slice(b);
+        let mut v: [u32; 4] = std::array::from_fn(|i| le32(b, i * 4) ^ self.k[i]);
+        for i in 0..32 {
+            let k = self.k[if enc { i } else { 31 - i } & 3];
+            let sub = |x: u32| u32::from_le_bytes(x.to_le_bytes().map(|b| self.t[b as usize]));
+            let a = v[0] ^ sub(v[2].wrapping_add(v[3].rotate_left(11)) ^ k);
+            let c = v[1] ^ sub((v[3] ^ v[2].rotate_left(17)).wrapping_add(k));
+            v = [v[2], v[3], a, c];
+        }
+        for (i, x) in [v[2], v[3], v[0], v[1]].into_iter().enumerate() {
+            b[i * 4..i * 4 + 4].copy_from_slice(&(x ^ self.k[i]).to_le_bytes());
+        }
+        if enc {
+            keep.copy_from_slice(b);
+        }
+        for (i, x) in keep.iter().enumerate() {
+            self.k[i & 3] ^= crc1(0, *x);
+        }
+    }
+}
+impl Read for Rar20Reader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.buf.len() {
+            let mut b = vec![0; 1 << 14];
+            let n = read_full(&mut self.r, &mut b)? & !15;
+            b.truncate(n);
+            for c in b.chunks_mut(16) {
+                self.block(c, false);
+            }
+            self.buf = b;
+            self.at = 0;
+        }
+        let n = out.len().min(self.buf.len() - self.at);
+        out[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+/// RAR 1.5: a stream cipher on four 16-bit words.
+pub struct Rar15Reader {
+    r: Rd,
+    k: [u16; 4],
+}
+impl Rar15Reader {
+    pub fn new(r: Rd, pw: &[u8]) -> Self {
+        let c = pw.iter().fold(!0, |c, b| crc1(c, *b));
+        let mut k = [c as u16, (c >> 16) as u16, 0, 0];
+        for &p in pw {
+            let t = crc1(0, p);
+            k[2] ^= p as u16 ^ t as u16;
+            k[3] = k[3].wrapping_add(p as u16).wrapping_add((t >> 16) as u16);
+        }
+        Rar15Reader { r, k }
+    }
+}
+impl Read for Rar15Reader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.r.read(out)?;
+        let k = &mut self.k;
+        for b in &mut out[..n] {
+            k[0] = k[0].wrapping_add(0x1234);
+            let t = crc1(0, (k[0] >> 1) as u8);
+            k[1] ^= t as u16;
+            k[2] = k[2].wrapping_sub((t >> 16) as u16);
+            k[0] ^= k[2];
+            k[3] = k[3].rotate_right(1) ^ k[1];
+            k[3] = k[3].rotate_right(1);
+            k[0] ^= k[3];
+            *b ^= (k[0] >> 8) as u8;
+        }
+        Ok(n)
+    }
+}
