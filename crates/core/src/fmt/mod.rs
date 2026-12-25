@@ -1,0 +1,167 @@
+pub mod sevenz;
+pub mod sevenz_w;
+pub mod single;
+pub mod tar;
+pub mod xz;
+pub mod zip;
+
+use crate::arc::*;
+use crate::error::*;
+use crate::io::*;
+
+type OpenFn = fn(Source, &OpenOpts) -> Result<Box<dyn Archive>>;
+pub struct Format {
+    pub name: &'static str,
+    pub exts: &'static [&'static str],
+    pub write: bool,
+    /// Quick look at the first 40 KB. None: only tried by extension.
+    pub sig: Option<fn(&[u8]) -> bool>,
+    pub open: OpenFn,
+}
+fn at(h: &[u8], o: usize, m: &[u8]) -> bool {
+    h.get(o..o + m.len()) == Some(m)
+}
+macro_rules! f {
+    ($n:expr, $e:expr, $w:expr, $s:expr, $o:expr) => {
+        Format { name: $n, exts: $e, write: $w, sig: $s, open: $o }
+    };
+}
+pub static FORMATS: &[Format] = &[
+    f!("7z", &["7z"], true, Some(|h| at(h, 0, &sevenz::SIG)), |s, o| sevenz::SevenZ::open(s, 0, o)),
+    f!("zip", &["zip", "z01", "zipx", "jar", "xpi", "odt", "ods", "docx", "xlsx", "epub", "ipa", "apk", "appx", "cbz"], true, Some(zip::Zip::is), |s, o| zip::Zip::open(s, o)),
+    f!("gzip", &["gz", "gzip", "tgz", "tpz", "apk"], true, Some(|h| at(h, 0, &[0x1f, 0x8b, 8])), single::open_gz),
+    f!("bzip2", &["bz2", "bzip2", "tbz2", "tbz"], true, Some(|h| at(h, 0, b"BZh")), single::open_bz2),
+    f!("xz", &["xz", "txz"], true, Some(|h| at(h, 0, &[0xfd, b'7', b'z', b'X', b'Z', 0])), single::open_xz),
+    f!("zstd", &["zst", "zstd", "tzst", "tzstd"], false, Some(|h| le32(h, 0) == 0xfd2fb528 || le32(h, 0) & 0xfffffff0 == 0x184d2a50), single::open_zst),
+    f!("Z", &["z", "taz"], false, Some(|h| at(h, 0, &[0x1f, 0x9d])), single::open_z),
+    f!("tar", &["tar", "ova"], true, Some(tar::checksum_ok), tar::Tar::open),
+    f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
+    f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
+    f!("Ppmd", &["pmd"], false, Some(|h| le32(h, 0) == 0x84acaf8f), single::open_ppmd),
+];
+
+pub fn by_name(n: &str) -> Option<&'static Format> {
+    FORMATS.iter().find(|f| f.name.eq_ignore_ascii_case(n)).or_else(|| by_ext(n))
+}
+pub fn by_ext(e: &str) -> Option<&'static Format> {
+    let e = e.to_ascii_lowercase();
+    FORMATS.iter().find(|f| f.exts.contains(&&*e))
+}
+fn guard(f: impl FnOnce() -> Result<Box<dyn Archive>>) -> Result<Box<dyn Archive>> {
+    // A parser bug on hostile input must not take the program down.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| data("damaged archive"))
+}
+
+/// Archives glued behind an executable stub.
+fn embedded(src: &Source, h: &[u8], o: &OpenOpts) -> Option<Box<dyn Archive>> {
+    if !(h.starts_with(b"MZ") || h.starts_with(b"\x7fELF")) {
+        return None;
+    }
+    let mut pos = 0u64;
+    let lim = src.len().min(64 << 20);
+    while pos < lim {
+        let b = src.upto(pos, (1 << 20) + 32).ok()?;
+        for i in 0..b.len().saturating_sub(32) {
+            let w = &b[i..];
+            let p = pos + i as u64;
+            let r = match w[0] {
+                b'7' if w[..6] == sevenz::SIG && w[6] == 0 => guard(|| sevenz::SevenZ::open(src.clone(), p, o)),
+                _ => continue,
+            };
+            match r {
+                Ok(a) => return Some(a),
+                Err(Error::PasswordNeeded) => return None,
+                Err(_) => {}
+            }
+        }
+        pos += 1 << 20;
+    }
+    if let Ok(a) = guard(|| zip::Zip::open(src.clone(), o)) {
+        if !a.entries().is_empty() && a.warnings().is_empty() {
+            return Some(a);
+        }
+    }
+    None
+}
+
+/// Detect the format and open. `force` limits it to one format.
+pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
+    if let Some(n) = force.filter(|n| !matches!(*n, "*" | "#")) {
+        let f = by_name(n).ok_or_else(|| Error::Msg(format!("Unknown archive type: {n}")))?;
+        return guard(|| (f.open)(src, o));
+    }
+    let h = src.upto(0, 40 << 10)?;
+    let ext = o.name.rsplit_once('.').map_or(String::new(), |x| x.1.to_ascii_lowercase());
+    if let Some(a) = embedded(&src, &h, o) {
+        return Ok(a);
+    }
+    let mut c: Vec<&Format> = FORMATS.iter().filter(|f| f.sig.map_or(f.exts.contains(&&*ext), |s| s(&h))).collect();
+    // The extension breaks ties between formats that share a signature.
+    c.sort_by_key(|f| !f.exts.contains(&&*ext));
+    let mut err = Error::NotArchive;
+    for f in c {
+        match guard(|| (f.open)(src.clone(), o)) {
+            Ok(a) => return Ok(a),
+            Err(e @ (Error::PasswordNeeded | Error::WrongPassword)) => return Err(e),
+            Err(Error::NotArchive) => {}
+            Err(e) => {
+                if matches!(err, Error::NotArchive) {
+                    err = e;
+                }
+            }
+        }
+    }
+    Err(err)
+}
+
+/// Open a file by path, joining split volumes and giving multi-volume
+/// formats access to their siblings.
+pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
+    let name = p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let mut o = o.clone();
+    o.name = name.clone();
+    let d2 = dir.clone();
+    o.volumes = std::sync::Arc::new(move |n| {
+        // Volume names come from the archive; only siblings are allowed.
+        let n = n.rsplit(['/', '\\']).next()?;
+        FileSource::open(&d2.join(n)).ok()
+    });
+    let mut src = FileSource::open(p)?;
+    if let Some(stem) = name.strip_suffix(".001") {
+        let mut v = vec![src.clone()];
+        let mut i = 2;
+        while let Ok(s) = FileSource::open(&dir.join(format!("{stem}.{i:03}"))) {
+            v.push(s);
+            i += 1;
+        }
+        if v.len() > 1 {
+            src = Concat::new(v);
+        }
+        o.name = stem.to_string();
+    } else if name.to_ascii_lowercase().ends_with(".zip") || name.to_ascii_lowercase().ends_with(".z01") {
+        // .z01, .z02 ... with the last part named .zip
+        let stem = &name[..name.len() - 4];
+        let mut v = Vec::new();
+        let mut i = 1;
+        while let Ok(s) = FileSource::open(&dir.join(format!("{stem}.z{i:02}"))) {
+            v.push(s);
+            i += 1;
+        }
+        if !v.is_empty() {
+            v.push(FileSource::open(&dir.join(format!("{stem}.zip")))?);
+            src = Concat::new(v);
+        }
+    }
+    open(src, &o, force)
+}
+
+pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &WriteOpts, w: &mut dyn WriteSeek, p: &mut dyn Progress) -> Result<()> {
+    match kind {
+        "7z" => sevenz_w::create(items, old, o, w, p),
+        "zip" => zip::create(items, old, o, w, p),
+        "tar" => tar::create(items, old, o, w, p),
+        "gzip" | "bzip2" | "xz" | "lzma" => single::write(kind, items, old, o, w, p),
+        _ => unsup(format!("creating {kind} archives")),
+    }
+}

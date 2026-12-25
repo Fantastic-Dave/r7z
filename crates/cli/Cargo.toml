@@ -1,4 +1,15 @@
 [package]
-name = "tmp-cli"
-version = "0.1.0"
-edition = "2021"
+name = "r7z"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "7z-compatible command line archiver in Rust"
+
+[[bin]]
+name = "r7z"
+path = "src/main.rs"
+
+[dependencies]
+r7z-core = { path = "../core" }
+rpassword = "7"
+ctrlc = "3"
