@@ -159,6 +159,11 @@ fn sibling(o: &OpenOpts, n: &str) -> Result<Source> {
     let n = n.rsplit(['/', '\\']).next().unwrap_or(n);
     let stem = o.name.rsplit_once('.').map_or(&*o.name, |x| x.0);
     let ext = n.rsplit_once('.').map_or("", |x| x.1);
+    // A sheet must not make some neighbouring document its contents.
+    let l = ext.to_ascii_lowercase();
+    if !(matches!(&*l, "bin" | "iso" | "mdf" | "raw" | "cdr" | "dat" | "trk" | "sub" | "wav" | "mp3" | "flac" | "ape" | "ogg" | "aiff") || ["img", "i0", "i1", "i2"].iter().any(|x| l.starts_with(x))) {
+        return Err(Error::Msg(format!("{n} is not a disc image")));
+    }
     // Images are renamed more often than what is written in them.
     [n.to_string(), n.to_lowercase(), n.to_uppercase(), format!("{stem}.{ext}"), format!("{stem}.{}", ext.to_lowercase())]
         .iter()
@@ -499,7 +504,7 @@ impl Blocks for ChdFile {
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let (c, tmp) = &mut *c;
         let mut o = vec![0; self.1 as usize];
-        c.hunk(i as u32).and_then(|mut h| h.read_hunk_in(tmp, &mut o)).map_err(chd_err)?;
+        super::calm(|| c.hunk(i as u32).and_then(|mut h| h.read_hunk_in(tmp, &mut o)).map_err(chd_err))?;
         Ok(o)
     }
 }
@@ -509,7 +514,38 @@ fn chd_err(e: chd::Error) -> Error {
         e => Error::Data(format!("CHD: {e}")),
     }
 }
+/// The library takes the counts of the header as they are, so they are held
+/// against what the file can describe first.
+fn chd_check(s: &Source) -> Result<()> {
+    let h = s.upto(0, 124)?;
+    if h.len() < 76 {
+        return Err(Error::NotArchive);
+    }
+    let len = s.len();
+    let (hunks, bytes, each) = match be32(&h, 12) {
+        1 | 2 => (be32(&h, 28) as u64, be32(&h, 24) as u64 * 512, 8),
+        3 if h.len() > 80 => (be32(&h, 24) as u64, be32(&h, 76) as u64, 16),
+        4 if h.len() > 80 => (be32(&h, 24) as u64, be32(&h, 44) as u64, 16),
+        5 if h.len() > 80 => {
+            let b = be32(&h, 56) as u64;
+            (be64(&h, 32).div_ceil(b.max(1)), b, if be32(&h, 16) == 0 { 4 } else { 0 })
+        }
+        _ => return Err(dat("CHD version")),
+    };
+    if bytes == 0 || bytes > 64 << 20 || hunks > 1 << 32 || hunks * each > len {
+        return Err(dat("CHD header"));
+    }
+    if each == 0 {
+        // A packed map can only repeat so often.
+        let m = be32(&s.get(be64(&h, 40), 4)?, 0) as u64;
+        if m > len || hunks > m * 256 + 4096 {
+            return Err(dat("CHD header"));
+        }
+    }
+    check_mem(hunks * 48)
+}
 pub fn open_chd(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    chd_check(&s)?;
     let len = s.len();
     let mut c = chd::Chd::open(io::BufReader::new(At(s, 0)), None).map_err(chd_err)?;
     let (hs, size, units) = (c.header().hunk_size() as u64, c.header().logical_bytes(), c.header().unit_bytes());

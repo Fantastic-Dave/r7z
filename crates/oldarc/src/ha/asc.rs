@@ -288,10 +288,14 @@ impl<R: Read> AscDecoder<R> {
         })
     }
 
-    pub fn decompress(&mut self) -> Result<Vec<u8>> {
+    pub fn decompress(&mut self, limit: u64) -> Result<Vec<u8>> {
         let mut output = Vec::new();
 
         loop {
+            // Zeros after the end of the data could decode forever.
+            if output.len() as u64 > limit {
+                return Err(crate::ArchiveError::decompression_failed("HA", "more data than announced"));
+            }
             let type_total = self.type_model.combined_frequency();
             let threshold = self.coder.threshold_val(type_total + 1);
             let lit_freq = self.type_model.literal_frequency();
@@ -476,7 +480,7 @@ impl<R: Read> AscDecoder<R> {
     }
 }
 
-pub fn decompress_asc<R: Read>(reader: R) -> Result<Vec<u8>> {
+pub fn decompress_asc<R: Read>(reader: R, limit: u64) -> Result<Vec<u8>> {
     let mut decoder = AscDecoder::new(reader)?;
-    decoder.decompress()
+    decoder.decompress(limit)
 }

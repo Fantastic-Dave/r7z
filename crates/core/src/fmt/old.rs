@@ -98,7 +98,7 @@ impl Archive for Old {
             }
         }
         check_mem(self.items[i].size.unwrap_or(0))?;
-        Ok(Box::new(io::Cursor::new(w.read()?)))
+        Ok(Box::new(io::Cursor::new(super::calm(|| w.read())?)))
     }
     fn extract(&mut self, want: &[usize], sink: &mut dyn Sink) -> Result<()> {
         let mut w = (self.open)()?;
@@ -107,7 +107,7 @@ impl Archive for Old {
             if want.peek().is_none() {
                 break;
             }
-            let more = w.next();
+            let more = super::calm(|| w.next());
             if want.next_if(|k| **k == i).is_none() {
                 let _ = w.skip();
                 continue;
@@ -117,7 +117,7 @@ impl Archive for Old {
                 sink.item(i, e, Ok(&mut io::empty()))?;
                 continue;
             }
-            let r = more.and_then(|m| if m.is_some() { check_mem(e.size.unwrap_or(0)).and_then(|_| w.read()) } else { data("entry list") });
+            let r = more.and_then(|m| if m.is_some() { check_mem(e.size.unwrap_or(0)).and_then(|_| super::calm(|| w.read())) } else { data("entry list") });
             match r {
                 Ok(v) => sink.item(i, e, Ok(&mut &v[..]))?,
                 Err(x) => {

@@ -82,7 +82,7 @@ impl Archive for Held {
         let n = self.items[i].size.unwrap_or(0);
         check_mem(n)?;
         let mut c = Cap(vec![], self.items[i].size.unwrap_or(1 << 32));
-        (self.read)(i, &mut c).map_err(oops)?;
+        super::calm(|| (self.read)(i, &mut c).map_err(oops))?;
         if (c.0.len() as u64) < n {
             return data("less data than announced");
         }

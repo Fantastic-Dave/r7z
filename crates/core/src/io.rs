@@ -67,7 +67,7 @@ impl ReadAt for Section {
             return Ok(0);
         }
         let n = (buf.len() as u64).min(self.len - off) as usize;
-        self.src.read_at(self.off + off, &mut buf[..n])
+        self.src.read_at(self.off.saturating_add(off), &mut buf[..n])
     }
     fn len(&self) -> u64 {
         self.len
@@ -182,6 +182,10 @@ impl SourceExt for Source {
         if n > 1 << 26 {
             // Virtual disks can claim any size.
             crate::util::check_mem(n as u64)?;
+        }
+        if n > 1 << 20 {
+            // So can a window; its last byte shows whether the data is there.
+            self.exact(off + n as u64 - 1, &mut [0])?;
         }
         let mut v = vec![0; n];
         self.exact(off, &mut v)?;

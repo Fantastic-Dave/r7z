@@ -212,6 +212,11 @@ pub static FORMATS: &[Format] = &[
     f!("Ppmd", &["pmd"], false, Some(|h| le32(h, 0) == 0x84acaf8f), single::open_ppmd),
 ];
 
+/// Runs a library's decoder; a panic on damaged data becomes an error.
+pub fn calm<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| data("damaged data"))
+}
+
 pub fn by_name(n: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|f| f.name.eq_ignore_ascii_case(n)).or_else(|| by_ext(n))
 }

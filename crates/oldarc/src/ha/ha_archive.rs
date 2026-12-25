@@ -46,8 +46,8 @@ impl<T: Read + Seek> HaArchive<T> {
         let decompressed = match header.method {
             CompressionMethod::Cpy => compressed,
             CompressionMethod::Dir => Vec::new(),
-            CompressionMethod::Asc => decompress_asc(Cursor::new(compressed))?,
-            CompressionMethod::Hsc => decompress_hsc(Cursor::new(compressed))?,
+            CompressionMethod::Asc => decompress_asc(Cursor::new(compressed), header.original_size as u64)?,
+            CompressionMethod::Hsc => decompress_hsc(Cursor::new(compressed), header.original_size as u64)?,
             CompressionMethod::Special => {
                 log::debug!("Skipping special file '{}' (symlink, device, fifo, or socket)", header.full_path());
                 Vec::new()

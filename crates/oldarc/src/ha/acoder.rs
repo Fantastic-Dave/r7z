@@ -99,6 +99,9 @@ impl<R: Read> ArithmeticDecoder<R> {
     pub fn decode_update(&mut self, cum_low: u16, cum_high: u16, total: u16) -> Result<()> {
         let range = (self.high - self.low) as u32 + 1;
         let scale = total as u32;
+        if scale == 0 {
+            return Err(crate::ArchiveError::decompression_failed("HA", "damaged data"));
+        }
 
         // Narrow interval to [new_low, new_high]
         let new_high = self.low.wrapping_add(((range * cum_high as u32 / scale) - 1) as u16);

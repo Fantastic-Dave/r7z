@@ -9,6 +9,10 @@ const SPEOF: i16 = 256;
 const MAX_ITERATIONS: usize = 100_000_000;
 
 pub fn unsqueeze(mut buf: &[u8]) -> Result<Vec<u8>> {
+    let short = || ArchiveError::decompression_failed("Squeeze", "unexpected end of data");
+    if buf.len() < 2 {
+        return Err(short());
+    }
     convert_u16!(numnodes, buf);
     if numnodes as usize >= NUMVALS {
         return Err(ArchiveError::decompression_failed(
@@ -18,6 +22,9 @@ pub fn unsqueeze(mut buf: &[u8]) -> Result<Vec<u8>> {
     }
     if numnodes == 0 {
         return Ok(Vec::new());
+    }
+    if buf.len() < numnodes as usize * 4 {
+        return Err(short());
     }
     let mut dnode = Vec::with_capacity(numnodes as usize);
     for _ in 0..numnodes as usize {

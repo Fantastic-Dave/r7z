@@ -40,8 +40,9 @@ fn note(n: i64) {
     let v = NOW.fetch_add(n, Relaxed) + n;
     PEAK.fetch_max(v, Relaxed);
     if v > 5 << 29 {
-        println!("OUT OF MEMORY, input is in current-*");
-        std::process::exit(4);
+        // Not println, which allocates.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"OUT OF MEMORY, input is in current-*\n");
+        unsafe { libc::_exit(4) };
     }
     BIG.fetch_max(n.max(0) as usize, Relaxed);
 }
@@ -114,8 +115,12 @@ fn mutate(r: &mut Rng, d: &mut Vec<u8>) {
         }
     }
 }
+/// The other files of the corpus, for formats that come in several.
+static SIBLINGS: std::sync::OnceLock<HashMap<String, Source>> = std::sync::OnceLock::new();
 fn case(name: &str, d: Vec<u8>) {
     let mut o = OpenOpts::with_password("password");
+    let own = name.to_string();
+    o.volumes = Arc::new(move |n| if n == own { None } else { SIBLINGS.get()?.get(n).cloned() });
     o.name = name.into();
     o.threads = 2;
     let src: Source = Arc::new(d);
@@ -169,13 +174,14 @@ fn main() {
         }
     }
     corpus.sort();
+    let _ = SIBLINGS.set(corpus.iter().filter(|c| c.1.len() < 4 << 20).map(|c| (c.0.clone(), Arc::new(c.1.clone()) as Source)).collect());
     let place: Arc<Mutex<String>> = Default::default();
     let p2 = place.clone();
     std::panic::set_hook(Box::new(move |i| {
         let l = i.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let m = i.payload().downcast_ref::<String>().cloned().or(i.payload().downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
         // Locations inside the standard library say little by themselves.
-        let bt = if l.contains("crates/core") { String::new() } else { std::backtrace::Backtrace::force_capture().to_string().lines().filter(|x| x.contains("crates/core/src")).take(2).map(|x| x.trim().to_string()).collect::<Vec<_>>().join(" < ") };
+        let bt = if l.contains("crates/core") { String::new() } else { std::backtrace::Backtrace::force_capture().to_string().lines().filter(|x| x.contains("crates/") && x.contains("/src")).take(2).map(|x| x.trim().to_string()).collect::<Vec<_>>().join(" < ") };
         *p2.lock().unwrap() = format!("{l} {bt} [{}]", m.chars().take(60).collect::<String>());
     }));
     // The watchdog names the case in progress when it takes too long.
@@ -223,6 +229,9 @@ fn main() {
         let keep = d.clone();
         let _ = std::panic::catch_unwind(|| case(name, d));
         let mut what = std::mem::take(&mut *place.lock().unwrap());
+        if what.contains("/registry/") {
+            what.clear(); // inside a library, where `calm` turns it into an error
+        }
         let (peak, big) = (PEAK.load(Relaxed) - base, BIG.load(Relaxed));
         if what.is_empty() && (peak > 600 << 20) {
             what = format!("MEMORY {}", name.rsplit('.').next().unwrap_or(""));

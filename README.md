@@ -16,25 +16,43 @@ Explorer's right-click menu: in `r7zfm`, Tools > Explorer right-click menu (or `
 
 ## Formats
 
-- Create and extract: 7z, zip, tar, wim, gzip, bzip2, xz, lzma
-- Extract only: rar (2.0 to 7), cab, iso, udf, msi and other compound files, chm, arj, lzh, cpio, rpm, deb/ar, dmg, xar/pkg, nsis, zst, lz4, Z, squashfs, cramfs, ext2-4, fat, ntfs, hfs+, vhd, vhdx, vmdk, vdi, qcow, mbr, gpt, apm, exe/dll, elf, mach-o, Intel hex, base64
+- **Create and extract:** 7z (LZMA2, LZMA, PPMd, BZip2, Deflate, zstd, Brotli, LZ4, LZ5, Lizard), zip, tar, wim, gzip, bzip2, xz, lzma, zstd, brotli, lz4, lz5, lizard, lzip
+- **Archives:** rar (1.5 to 7), cab, arj, lzh, zpaq, ace, uha, arc/pak, zoo, ha, jar (ARJ's), uc2, sqz, hyp, alz, egg, lzx, dms, cpio, ar/deb, rpm, xar/pkg, asar, mar, warc, lzop, lrzip, rzip, Z, LZFSE, pbzx, PowerPacker, Squeeze, Crunch, lbr
+- **Classic Macintosh:** StuffIt, StuffIt 5, StuffIt X, Compact Pro, PackIt, BinHex, MacBinary, AppleSingle
+- **Installers and programs:** Inno Setup (4.2.5 on, with file names), NSIS, InstallShield cabinets, msi, PyInstaller, AppImage, .NET single files, AutoIt, exe/dll, 16-bit exe and vxd, elf, mach-o, wasm, coff
+- **Discs:** iso, udf, bin/cue, img/ccd, mdf/mds, nrg, cdi, gdi, chd, cso, zso, isz, ecm
+- **Disks and images:** dmg, vhd, vhdx (also with a parent), vmdk, vdi, qcow, E01, adf, hdf, d64, t64, atr; mbr, gpt, apm, lvm, Android super and vbmeta, UEFI firmware
+- **File systems:** ntfs (also files packed by `compact /exe`), fat, exfat, ext2-4, hfs+, apfs, zfs, ufs, squashfs, cramfs, erofs, romfs, littlefs, zealfs
+- **Games:** pak, wad, grp, vpk, bsa, ba2, GTA img, Godot pck
+- **Mail, documents, data:** eml, mht, mbox, winmail.dat, pdf (embedded streams), chm, hxs, OneNote, swf, flv, registry hives, pri, gguf, safetensors, uuencode, xxencode, yEnc, base64, Intel hex
 
-### Not there yet
+`r7z i` lists all names and extensions; `-t<name>` forces one.
 
-- APFS, LVM, UEFI firmware, swf, flv, vhdx disks with a parent, 7z's PE-specific extras
-- RAR 1.5 compression, RAR 2.0 encryption, custom RAR 3 filter programs
+Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLAKE2sp, BLAKE3, XXH3, MD5, Whirlpool, Tiger and TTH.
+
+### Tested only with files made for the purpose
+
+No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, PackIt, StuffIt X and the stronger methods of StuffIt, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc.
+
+### Not there
+
+- UHA 0.4 and older; `.sq2` and `.ue2`; encrypted ARJ; lrzip 0.12 and encrypted lrzip
+- ZFS RAID-Z and pools of several disks; Windows' delta packages (dcm, dcn, dcd); GameCube and Wii rvz/wia
+- 7-Zip ZS's chained ciphers; DiskDoubler; NowCompress; Wise and VISE installers; encrypted StuffIt before version 5
+- Custom RAR 3 filter programs
 - The uninstaller that NSIS builds on the user's machine is not reconstructed
-- Compressed wim output (wim is written uncompressed)
+- Compressed wim output (wim is written uncompressed); creating most of the formats above
 - Updating multi-volume archives
-- A shell extension DLL and drag-and-drop out of the file manager window
-- `7z.dll` for use by other programs
+- A shell extension DLL and drag-and-drop out of the file manager window; `7z.dll` for use by other programs
 
 ## Building
 
     cargo build --release
 
-Needs a current stable Rust. `cargo test --release` runs the round trips and the attack tests. `tests/interop.sh` and `tests/rar.sh` check both directions against real 7-Zip and RAR, `tests/bench.py` compares speed and memory. See `SECURITY.md` for the audit and the fuzzer.
+Needs a current stable Rust. `cargo test --release` runs the round trips and the attack tests. `tests/interop.sh` and `tests/rar.sh` check both directions against real 7-Zip and RAR, `tests/forks.sh` does the same with 7-Zip ZS. The `tests/mk_*.py` scripts write samples of the other formats and `tests/samples.sh` unpacks and compares them. `tests/bench.py` compares speed and memory. See `SECURITY.md` for the audit and the fuzzer.
 
 ## Licence
 
-GNU LGPL 2.1 or later (`LICENSE-LGPL.txt`). The RAR decoder additionally follows the unRAR restriction (`LICENSE-unRAR.txt`): it may not be used to develop a RAR compatible compressor.
+The source code of r7z is under the GNU LGPL 2.1 or later (`LICENSE-LGPL.txt`). The RAR decoder additionally follows the unRAR restriction (`LICENSE-unRAR.txt`): it may not be used to develop a RAR compatible compressor.
+
+The programs contain libraries by others, listed with their licences in `THIRD-PARTY.txt`. Those for StuffIt and similar formats (newtua) are LGPL 3 or later, so the finished programs are too (`LICENSE-LGPL3.txt`, `LICENSE-GPL3.txt`).

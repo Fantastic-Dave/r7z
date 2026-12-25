@@ -846,10 +846,14 @@ impl<R: Read> HscDecoder<R> {
     }
 
     /// Main decompression loop
-    pub fn decompress(&mut self) -> Result<Vec<u8>> {
+    pub fn decompress(&mut self, limit: u64) -> Result<Vec<u8>> {
         let mut output = Vec::new();
 
         loop {
+            // Zeros after the end of the data could decode forever.
+            if output.len() as u64 > limit {
+                return Err(crate::ArchiveError::decompression_failed("HA", "more data than announced"));
+            }
             // Find longest matching context
             let mut ctx_id = self.find_longest_context();
 
@@ -900,7 +904,7 @@ impl<R: Read> HscDecoder<R> {
 }
 
 /// Decompress HSC compressed data
-pub fn decompress_hsc<R: Read>(reader: R) -> Result<Vec<u8>> {
+pub fn decompress_hsc<R: Read>(reader: R, limit: u64) -> Result<Vec<u8>> {
     let mut decoder = HscDecoder::new(reader)?;
-    decoder.decompress()
+    decoder.decompress(limit)
 }
