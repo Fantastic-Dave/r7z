@@ -29,6 +29,7 @@ struct Raw {
     orig: u32,
     crc: u32,
     randomized: bool,
+    nocrc: bool,
 }
 struct Parser {
     b: MsbIn,
@@ -37,6 +38,7 @@ struct Parser {
     started: bool,
     pub ended: bool,
     streams: u32,
+    nsis: bool,
 }
 impl Parser {
     fn start(&mut self) -> io::Result<()> {
@@ -50,6 +52,14 @@ impl Parser {
         Ok(())
     }
     fn next(&mut self) -> io::Result<Option<Raw>> {
+        if self.nsis {
+            self.level = 9;
+            if self.b.get(8)? != 0x31 {
+                self.ended = true;
+                return Ok(None);
+            }
+            return self.block(0).map(Some);
+        }
         if !self.started {
             self.start()?;
             self.started = true;
@@ -85,7 +95,7 @@ impl Parser {
     fn block(&mut self, crc: u32) -> io::Result<Raw> {
         let max = self.level as usize * 100_000;
         let b = &mut self.b;
-        let randomized = b.get(1)? == 1;
+        let randomized = !self.nsis && b.get(1)? == 1;
         let orig = b.get(24)?;
         let used = b.get(16)?;
         let mut mtf = [0u8; 256];
@@ -190,7 +200,7 @@ impl Parser {
         if orig as usize >= tt.len() {
             return Err(if b.overrun() { io::ErrorKind::UnexpectedEof.into() } else { bad("BZip2") });
         }
-        Ok(Raw { tt, orig, crc, randomized })
+        Ok(Raw { tt, orig, crc, randomized, nocrc: self.nsis })
     }
 }
 
@@ -246,7 +256,7 @@ fn unbwt(mut r: Raw) -> Result<Vec<u8>> {
     for &x in &out {
         k = k << 8 ^ t[(k >> 24 ^ x as u32) as usize];
     }
-    if !k != r.crc {
+    if !k != r.crc && !r.nocrc {
         return Err(Error::Crc);
     }
     Ok(out)
@@ -264,13 +274,20 @@ pub struct Bzip2Decoder {
 impl Bzip2Decoder {
     pub fn new(inp: ByteIn, threads: usize) -> Self {
         Bzip2Decoder {
-            p: Parser { b: MsbIn::new(inp), level: 0, combined: 0, started: false, ended: false, streams: 0 },
+            p: Parser { b: MsbIn::new(inp), level: 0, combined: 0, started: false, ended: false, streams: 0, nsis: false },
             threads: threads.clamp(1, 32),
             ready: Default::default(),
             cur: vec![],
             at: 0,
             err: None,
         }
+    }
+    /// The variant in NSIS installers: no headers, one byte 0x31 per block,
+    /// 0x17 at the end, no checksums.
+    pub fn nsis(inp: ByteIn) -> Self {
+        let mut d = Self::new(inp, 1);
+        d.p.nsis = true;
+        d
     }
     pub fn input(&mut self) -> &mut ByteIn {
         &mut self.p.b.inp

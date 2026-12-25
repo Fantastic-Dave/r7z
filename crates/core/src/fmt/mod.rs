@@ -1,8 +1,16 @@
+pub mod cab;
+pub mod disk;
+pub mod fs;
+pub mod iso;
+pub mod lz4f;
+pub mod misc;
 pub mod rar;
 pub mod sevenz;
 pub mod sevenz_w;
 pub mod single;
+pub mod small;
 pub mod tar;
+pub mod wim;
 pub mod xz;
 pub mod zip;
 
@@ -37,6 +45,42 @@ pub static FORMATS: &[Format] = &[
     f!("zstd", &["zst", "zstd", "tzst", "tzstd"], false, Some(|h| le32(h, 0) == 0xfd2fb528 || le32(h, 0) & 0xfffffff0 == 0x184d2a50), single::open_zst),
     f!("Z", &["z", "taz"], false, Some(|h| at(h, 0, &[0x1f, 0x9d])), single::open_z),
     f!("tar", &["tar", "ova"], true, Some(tar::checksum_ok), tar::Tar::open),
+    f!("wim", &["wim", "swm", "esd", "ppkg"], true, Some(wim::Wim::is), wim::Wim::open),
+    f!("Cab", &["cab"], false, Some(|h| at(h, 0, b"MSCF\0\0\0\0")), cab::Cab::open),
+    f!("Ar", &["a", "ar", "deb", "udeb", "lib"], false, Some(|h| at(h, 0, b"!<arch>\n") || at(h, 0, b"!<thin>\n")), small::open_ar),
+    f!("Rpm", &["rpm"], false, Some(|h| at(h, 0, &[0xed, 0xab, 0xee, 0xdb])), small::open_rpm),
+    f!("Cpio", &["cpio"], false, Some(small::is_cpio), small::open_cpio),
+    f!("Arj", &["arj"], false, Some(small::is_arj), small::open_arj),
+    f!("Lzh", &["lzh", "lha"], false, Some(small::is_lzh), small::open_lzh),
+    f!("Mub", &[], false, Some(small::is_mub), small::open_mub),
+    f!("IHex", &["ihex", "hex"], false, Some(small::is_ihex), small::open_ihex),
+    f!("Iso", &["iso", "img"], false, Some(iso::is_iso), iso::open_iso),
+    f!("Udf", &["udf"], false, Some(iso::is_udf), iso::open_udf),
+    f!("SquashFS", &["squashfs", "sfs", "snap"], false, Some(fs::is_squash), fs::open_squash),
+    f!("CramFS", &["cramfs"], false, Some(fs::is_cram), fs::open_cram),
+    f!("NTFS", &["ntfs"], false, Some(fs::is_ntfs), fs::open_ntfs),
+    f!("FAT", &["fat"], false, Some(fs::is_fat), fs::open_fat),
+    f!("Ext", &["ext", "ext2", "ext3", "ext4"], false, Some(fs::is_ext), fs::open_ext),
+    f!("HFS", &["hfs", "hfsx"], false, Some(fs::is_hfs), fs::open_hfs),
+    f!("Dmg", &["dmg"], false, None, disk::open_dmg),
+    f!("VHDX", &["vhdx", "avhdx"], false, Some(|h| at(h, 0, b"vhdxfile")), disk::open_vhdx),
+    f!("VHD", &["vhd"], false, None, disk::open_vhd),
+    f!("VDI", &["vdi"], false, Some(disk::is_vdi), disk::open_vdi),
+    f!("VMDK", &["vmdk"], false, Some(disk::is_vmdk), disk::open_vmdk),
+    f!("QCOW", &["qcow", "qcow2"], false, Some(|h| at(h, 0, b"QFI\xfb")), disk::open_qcow),
+    f!("Sparse", &["simg"], false, Some(disk::is_sparse), disk::open_sparse),
+    f!("GPT", &["gpt"], false, Some(disk::is_gpt), disk::open_gpt),
+    f!("MBR", &["mbr"], false, Some(disk::is_mbr), disk::open_mbr),
+    f!("APM", &["apm"], false, Some(disk::is_apm), disk::open_apm),
+    f!("Xar", &["xar", "pkg", "xip"], false, Some(|h| at(h, 0, b"xar!")), misc::open_xar),
+    f!("Compound", &["msi", "msp", "doc", "xls", "ppt", "msg"], false, Some(misc::is_com), misc::open_com),
+    f!("Chm", &["chm", "chi", "chw"], false, Some(|h| at(h, 0, b"ITSF")), misc::open_chm),
+    f!("lz4", &["lz4", "tlz4"], false, Some(|h| le32(h, 0) == 0x184d2204 || le32(h, 0) == 0x184c2102), lz4f::open),
+    f!("PE", &["exe", "dll", "sys", "ocx", "scr", "efi"], false, Some(misc::is_pe), misc::open_pe),
+    f!("Nsis", &["nsis"], false, None, misc::open_nsis),
+    f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
+    f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
+    f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
     f!("Ppmd", &["pmd"], false, Some(|h| le32(h, 0) == 0x84acaf8f), single::open_ppmd),
@@ -99,6 +143,15 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         return Ok(a);
     }
     let mut c: Vec<&Format> = FORMATS.iter().filter(|f| f.sig.map_or(f.exts.contains(&&*ext), |s| s(&h))).collect();
+    if h.starts_with(b"conectix") || c.is_empty() && src.len() > 512 {
+        // Formats recognised by their last sector.
+        let t = src.get(src.len() - 512, 512)?;
+        for (m, n) in [(&b"koly"[..], "Dmg"), (b"conectix", "VHD")] {
+            if t.starts_with(m) || h.starts_with(b"conectix") && n == "VHD" {
+                c.push(by_name(n).unwrap());
+            }
+        }
+    }
     // The extension breaks ties between formats that share a signature.
     c.sort_by_key(|f| !f.exts.contains(&&*ext));
     let mut err = Error::NotArchive;
@@ -111,6 +164,14 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
                 if matches!(err, Error::NotArchive) {
                     err = e;
                 }
+            }
+        }
+    }
+    if matches!(err, Error::NotArchive) && src.len() > 22 {
+        // A zip behind foreign data is found from its end.
+        if let Ok(a) = guard(|| zip::Zip::open(src.clone(), o)) {
+            if a.warnings().is_empty() && !a.entries().is_empty() {
+                return Ok(a);
             }
         }
     }
@@ -164,6 +225,7 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "7z" => sevenz_w::create(items, old, o, w, p),
         "zip" => zip::create(items, old, o, w, p),
         "tar" => tar::create(items, old, o, w, p),
+        "wim" => wim::create(items, old, o, w, p),
         "gzip" | "bzip2" | "xz" | "lzma" => single::write(kind, items, old, o, w, p),
         _ => unsup(format!("creating {kind} archives")),
     }

@@ -303,7 +303,7 @@ impl ByteIn {
     pub fn new(r: Rd) -> Self {
         ByteIn { r, buf: vec![0; INBUF + PAD], pos: 0, end: 0, eof: false, base: 0 }
     }
-    /// Make `n` (<= PAD) bytes readable from `pos`, zero padded at the end.
+    /// Make `n` (<= 32) bytes readable from `pos`, zero padded at the end.
     #[inline]
     pub fn ensure(&mut self, n: usize) -> io::Result<()> {
         if self.end.wrapping_sub(self.pos) >= n && self.pos <= self.end || self.eof && self.pos <= self.end {
@@ -316,11 +316,14 @@ impl ByteIn {
         if self.pos > self.end {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        self.buf.copy_within(self.pos..self.end, 0);
-        self.base += self.pos as u64;
-        self.end -= self.pos;
-        self.pos = 0;
-        while self.end < n && !self.eof {
+        // Bit readers may hand back up to 8 bytes, so those stay in place.
+        let keep = self.pos.min(8);
+        let cut = self.pos - keep;
+        self.buf.copy_within(cut..self.end, 0);
+        self.base += cut as u64;
+        self.end -= cut;
+        self.pos = keep;
+        while self.end - self.pos < n && !self.eof {
             match self.r.read(&mut self.buf[self.end..INBUF]) {
                 Ok(0) => {
                     self.eof = true;

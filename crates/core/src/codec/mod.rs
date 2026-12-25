@@ -6,6 +6,8 @@ pub mod legacy;
 pub mod lzma2_mt;
 pub mod lzma_dec;
 pub mod lzma_enc;
+pub mod lzh;
+pub mod msft;
 pub mod par;
 pub mod ppmd;
 pub mod rar;
