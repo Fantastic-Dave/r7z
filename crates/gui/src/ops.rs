@@ -153,7 +153,7 @@ pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
     }
     let bytes: u64 = scan.items.iter().filter_map(|i| i.e.size).sum();
     c.total(bytes);
-    let single = matches!(&*o.kind, "gzip" | "bzip2" | "xz" | "lzma");
+    let single = one_file(&o.kind);
     let mut w = c.clone();
     let size;
     if single && (scan.items.len() != 1 || scan.items[0].e.is_dir) {
@@ -197,6 +197,10 @@ pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
         }
     }
     Ok(Outcome::Say(format!("{} created: {} from {}", o.path.file_name().unwrap_or_default().to_string_lossy(), human(size), human(bytes))))
+}
+/// Formats that hold a single file; several go into a tar first.
+pub fn one_file(kind: &str) -> bool {
+    !matches!(kind, "7z" | "zip" | "tar" | "wim")
 }
 /// Delete, rename or add inside an open archive.
 pub fn edit(path: PathBuf, kind: &str, pw: &Arc<PwCell>, e: Edit, c: &Ctl) -> Result<Outcome> {

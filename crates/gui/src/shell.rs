@@ -58,8 +58,11 @@ pub fn collect(verb: &str, files: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
 }
 
 pub const EXTS: &[&str] = &[
-    "7z", "zip", "zipx", "jar", "rar", "001", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "lzma", "zst", "tzst", "lz4", "z", "taz", "cab", "iso", "udf", "arj", "lzh", "lha", "cpio", "rpm", "deb", "wim", "swm", "esd", "dmg", "vhd", "vhdx", "vmdk", "vdi", "qcow2",
-    "squashfs", "xar", "pkg", "chm", "msi", "img",
+    "7z", "zip", "zipx", "jar", "rar", "001", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "lzma", "zst", "tzst", "lz4", "tlz4", "lz5", "liz", "br", "lz", "z", "taz",
+    "cab", "iso", "udf", "arj", "lzh", "lha", "cpio", "rpm", "deb", "wim", "swm", "esd", "dmg", "vhd", "vhdx", "vmdk", "vdi", "qcow2", "squashfs", "xar", "pkg", "chm", "msi", "img",
+    "uha", "ace", "zoo", "arc", "ha", "j", "uc2", "sqz", "hyp", "lzx", "dms", "adf", "hdf", "alz", "egg", "sit", "sitx", "sea", "cpt", "hqx", "pit", "zpaq", "rz", "lrz",
+    "lzo", "warc", "mar", "bin", "cue", "gdi", "ccd", "mds", "mdf", "nrg", "cdi", "chd", "cso", "ciso", "zso", "isz", "ecm", "e01", "simg", "ova", "asar", "crx", "xpi", "apk",
+    "ipa", "appx", "hdr", "vpk", "bsa", "ba2", "grp", "wad", "pck", "eml", "mbox", "mht", "mhtml", "uu", "uue", "xxe", "yenc",
 ];
 
 #[cfg(windows)]
@@ -75,7 +78,7 @@ mod reg {
     pub fn register() -> io::Result<()> {
         let exe = std::env::current_exe()?.display().to_string();
         // Explorer evaluates this for every file, so only the usual types.
-        const COMMON: [&str; 22] = ["7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "lz4", "cab", "iso", "wim", "jar", "deb", "rpm", "arj", "lzh", "vhd", "vhdx"];
+        const COMMON: [&str; 28] = ["7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "lz4", "cab", "iso", "wim", "jar", "deb", "rpm", "arj", "lzh", "vhd", "vhdx", "uha", "ace", "zpaq", "sit", "cue", "chd"];
         let arcs = COMMON.iter().map(|e| format!("System.FileExtension:=\".{e}\"")).collect::<Vec<_>>().join(" OR ");
         let menu: [(&str, &str, bool); 9] = [
             ("--open", "Open archive", true),

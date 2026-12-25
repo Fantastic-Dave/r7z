@@ -207,8 +207,8 @@ impl Vm {
                 23 => c = r[arg!() as usize],
                 31 => d = r[arg!() as usize],
                 255 => {
-                    let lo = arg!() as usize;
-                    pc = lo | (arg!() as usize) << 8;
+                    let b = code.get(pc..pc + 2).ok_or_else(e)?;
+                    pc = le16(b, 0) as usize;
                 }
                 1..=52 if op & 7 < 5 => {
                     let k = op & 7;

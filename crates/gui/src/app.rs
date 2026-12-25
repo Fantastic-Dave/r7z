@@ -71,12 +71,26 @@ struct AddDlg {
     delete: bool,
     files: Vec<PathBuf>,
 }
-const KINDS: [(&str, &str); 7] = [("7z", "7z"), ("zip", "zip"), ("tar", "tar"), ("gzip", "gz"), ("bzip2", "bz2"), ("xz", "xz"), ("wim", "wim")];
+const KINDS: [(&str, &str); 13] = [
+    ("7z", "7z"),
+    ("zip", "zip"),
+    ("tar", "tar"),
+    ("gzip", "gz"),
+    ("bzip2", "bz2"),
+    ("xz", "xz"),
+    ("zstd", "zst"),
+    ("lz4", "lz4"),
+    ("brotli", "br"),
+    ("lzip", "lz"),
+    ("lz5", "lz5"),
+    ("lizard", "liz"),
+    ("wim", "wim"),
+];
 const LEVELS: [(u32, &str); 6] = [(0, "Store"), (1, "Fastest"), (3, "Fast"), (5, "Normal"), (7, "Maximum"), (9, "Ultra")];
 const DICTS: [u32; 13] = [0, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
 fn methods(kind: usize) -> &'static [&'static str] {
     match kind {
-        0 => &["LZMA2", "LZMA", "PPMd", "BZip2", "Deflate"],
+        0 => &["LZMA2", "LZMA", "PPMd", "BZip2", "Deflate", "ZSTD", "Brotli", "LZ4", "LZ5", "Lizard"],
         1 => &["Deflate", "Deflate64", "BZip2", "LZMA", "PPMd"],
         _ => &[],
     }
@@ -602,7 +616,7 @@ impl App {
         let mut w = WriteOpts { level: LEVELS[d.level].0, ..Default::default() };
         if let Some(m) = methods(d.kind).get(d.method).filter(|_| w.level > 0) {
             let mut p = vec![];
-            if DICTS[d.dict] > 0 && !matches!(*m, "Deflate" | "Deflate64") {
+            if DICTS[d.dict] > 0 && matches!(*m, "LZMA2" | "LZMA" | "PPMd" | "BZip2") {
                 let k = match *m {
                     "PPMd" => "mem",
                     _ => "d",
@@ -1030,7 +1044,7 @@ impl App {
                         });
                         ui.add_enabled(x.kind == 0 && x.volume.is_empty() && ops::stub().is_some(), Checkbox::new(&mut x.sfx, "Self-extracting program"));
                         ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
-                        if matches!(KINDS[x.kind].0, "gzip" | "bzip2" | "xz") && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
+                        if ops::one_file(KINDS[x.kind].0) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
                             ui.label("Several files are packed into a tar first.");
                         }
                     });
@@ -1672,9 +1686,9 @@ fn with_ext(p: &str, d: &AddDlg) -> String {
     }
     let many = d.files.len() > 1 || d.files.iter().any(|f| f.is_dir());
     // gzip and friends keep the original name: notes.txt.gz
-    let one = matches!(d.kind, 3..=5) && !many;
+    let one = ops::one_file(KINDS[d.kind].0) && !many;
     let stem = if one { Path::new(stem).with_file_name(d.files[0].file_name().unwrap_or_default()).display().to_string() } else { stem.to_string() };
-    format!("{stem}{}.{}", if matches!(d.kind, 3..=5) && many { ".tar" } else { "" }, KINDS[d.kind].1)
+    format!("{stem}{}.{}", if ops::one_file(KINDS[d.kind].0) && many { ".tar" } else { "" }, KINDS[d.kind].1)
 }
 fn transfer(f: &[PathBuf], to: &Path, mv: bool, c: &Ctl) -> r7z_core::Result<Outcome> {
     fn copy(a: &Path, b: &Path, c: &Ctl) -> r7z_core::Result<()> {
