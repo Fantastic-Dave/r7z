@@ -718,8 +718,15 @@ impl App {
             ui.set_width(440.0);
             match ask {
                 Some(Ask::Password(tx)) => {
-                    ui.heading("Password needed");
+                    let hint = r7z_core::fmt::keys::HINT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    ui.heading(if hint.is_some() { "Key needed" } else { "Password needed" });
                     ui.add_space(6.0);
+                    if let Some(h) = &hint {
+                        ui.add(Label::new(h).wrap());
+                        ui.add_space(6.0);
+                        // Paths are easier to check in the open.
+                        j.show_pw |= j.input.is_empty();
+                    }
                     let r = ui.add(TextEdit::singleline(&mut j.input).password(!j.show_pw).desired_width(f32::INFINITY).hint_text("Password"));
                     if !ui.ctx().memory(|m| m.focused().is_some()) {
                         r.request_focus();

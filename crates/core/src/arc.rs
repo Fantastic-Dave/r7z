@@ -87,10 +87,12 @@ pub struct OpenOpts {
     /// File name without directories.
     pub name: String,
     pub threads: usize,
+    /// Folder of the file on disk, for formats whose keys lie near it.
+    pub dir: Option<PathBuf>,
 }
 impl Default for OpenOpts {
     fn default() -> Self {
-        OpenOpts { password: Arc::new(|| None), volumes: Arc::new(|_| None), name: String::new(), threads: crate::util::cpus() }
+        OpenOpts { password: Arc::new(|| None), volumes: Arc::new(|_| None), name: String::new(), threads: crate::util::cpus(), dir: None }
     }
 }
 impl OpenOpts {

@@ -3,6 +3,9 @@ pub mod disc;
 pub mod disk;
 pub mod fs;
 pub mod games;
+pub mod keys;
+pub mod rpf;
+pub mod unreal;
 pub mod inno;
 pub mod ishield;
 pub mod iso;
@@ -198,6 +201,15 @@ pub static FORMATS: &[Format] = &[
     f!("LZFSE", &["lzfse", "lzvn"], false, Some(|h| at(h, 0, b"bvx2") || at(h, 0, b"bvx1") || at(h, 0, b"bvxn") || at(h, 0, b"bvx-")), more::open_lzfse),
     f!("Mar", &["mar"], false, Some(|h| at(h, 0, b"MAR1")), more::open_mar),
     f!("Warc", &["warc"], false, Some(|h| at(h, 0, b"WARC/")), more::open_warc),
+    f!("Rpf", &["rpf"], false, Some(rpf::is_rpf7), rpf::open_rpf7),
+    f!("Rpf6", &["rpf"], false, Some(rpf::is_rpf6), rpf::open_rpf6),
+    f!("Rpf8", &["rpf"], false, Some(rpf::is_rpf8), rpf::open_rpf8),
+    f!("Rpf9", &["rpf"], false, Some(rpf::is_rpf9), rpf::open_rpf9),
+    f!("RpfOld", &["rpf", "img"], false, Some(rpf::is_old), rpf::open_old),
+    f!("RpfImg", &["img"], false, Some(|_| false), rpf::open_img),
+    f!("IoStore", &["utoc"], false, Some(unreal::is_utoc), unreal::open_utoc),
+    f!("Ucas", &["ucas"], false, None, unreal::open_ucas),
+    f!("UnrealPak", &["pak"], false, Some(|_| false), unreal::open_pak),
     f!("Pak", &["pak"], false, Some(|h| at(h, 0, b"PACK")), games::open_pak),
     f!("Wad", &["wad"], false, Some(games::is_wad), games::open_wad),
     f!("Grp", &["grp"], false, Some(|h| at(h, 0, b"KenSilverman")), games::open_grp),
@@ -338,6 +350,9 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         if t[448..].starts_with(b"AVBf\0\0\0\x01") {
             c.push(by_name("AVB").unwrap());
         }
+        if unreal::is_pak(&src) {
+            c.push(by_name("UnrealPak").unwrap());
+        }
         if disc::nrg_at(&t[500..]).is_some() {
             c.push(by_name("Nrg").unwrap());
         }
@@ -350,6 +365,9 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
     // Encrypted from the first byte: only the name tells.
     if c.is_empty() && ext == "zpaq" {
         c.push(by_name("Zpaq").unwrap());
+    }
+    if c.is_empty() && ext == "img" {
+        c.push(by_name("RpfImg").unwrap());
     }
     // The extension breaks ties between formats that share a signature.
     c.sort_by_key(|f| !f.exts.contains(&&*ext));
@@ -384,6 +402,7 @@ pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Resu
     let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     let mut o = o.clone();
     o.name = name.clone();
+    o.dir = Some(dir.clone());
     let d2 = dir.clone();
     o.volumes = std::sync::Arc::new(move |n| {
         // Volume names come from the archive; only siblings are allowed.

@@ -55,6 +55,8 @@ pub type SharedArc = Arc<Mutex<Box<dyn Archive>>>;
 pub struct PwCell {
     pub known: Mutex<Option<String>>,
     pub asker: Mutex<Option<Ctl>>,
+    /// Folder of the outermost archive.
+    pub dir: Mutex<Option<PathBuf>>,
 }
 impl PwCell {
     pub fn opts(self: &Arc<Self>) -> OpenOpts {
@@ -68,6 +70,7 @@ impl PwCell {
                 }
                 k.clone()
             }),
+            dir: self.dir.lock().unwrap().clone(),
             ..Default::default()
         }
     }

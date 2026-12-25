@@ -43,6 +43,9 @@ encoding_rs = "0.8"
 exav-unpack = { version = "0.0.4", default-features = false, features = ["ishieldz", "ishieldmsi", "egg", "tnef", "pdf", "autoit", "onenote", "decrypt"] }
 r7z-uharc = { path = "../uharc" }
 r7z-oldarc = { path = "../oldarc" }
+r7z-rpf9 = { path = "../rpf9" }
+oozextract = { version = "0.5.8", default-features = false }
+anyhow = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_Security", "Win32_System_IO", "Win32_Globalization"] }

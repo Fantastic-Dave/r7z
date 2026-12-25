@@ -19,6 +19,7 @@ fn wrap(a: Box<dyn Archive>, title: String, path: Option<PathBuf>, pw: Arc<PwCel
 pub fn open_file(p: &Path, c: &Ctl) -> Result<Opened> {
     let pw = Arc::new(PwCell::default());
     *pw.asker.lock().unwrap() = Some(c.clone());
+    *pw.dir.lock().unwrap() = p.parent().map(Into::into);
     c.file(&p.display().to_string());
     let a = fmt::open_path(p, &pw.opts(), None)?;
     Ok(wrap(a, p.file_name().unwrap_or_default().to_string_lossy().into_owned(), Some(p.into()), pw, None, c))
@@ -31,6 +32,7 @@ pub fn open_nested(a: &SharedArc, pw: &Arc<PwCell>, i: usize, c: &Ctl) -> Result
     let name = e.path.rsplit('/').next().unwrap_or("").to_string();
     let cell = Arc::new(PwCell::default());
     *cell.asker.lock().unwrap() = Some(c.clone());
+    *cell.dir.lock().unwrap() = pw.dir.lock().unwrap().clone();
     let mut o = cell.opts();
     o.name = name.clone();
     if let Some(s) = g.source(i) {

@@ -145,6 +145,9 @@ fn info() {
 
 pub fn ask_password(verify: bool) -> Option<String> {
     clear_line();
+    if let Some(h) = r7z_core::fmt::keys::HINT.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        eprintln!("\n{h}");
+    }
     eprint!("\nEnter password (will not be echoed):");
     let p = rpassword::read_password().ok()?;
     if verify {

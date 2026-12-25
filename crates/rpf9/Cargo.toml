@@ -1,0 +1,13 @@
+[package]
+name = "r7z-rpf9"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Reader for RPF9 archives, vendored from vicerpf-core"
+
+[dependencies]
+anyhow = "1"
+flate2 = "1"
+
+[dev-dependencies]
+aes = "0.8"
