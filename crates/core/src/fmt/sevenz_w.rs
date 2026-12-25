@@ -371,26 +371,23 @@ impl Chain {
         let filt = if filt == Filt::Bcj2 && matches!(self.main, Main::Copy | Main::Ppmd(..)) { Filt::Branch(Branch::X86, id::BCJ) } else { filt };
         if filt == Filt::Bcj2 {
             // main -> chosen method, call/jump -> small LZMA, rc stored.
-            let mut t = [Vec::new(), Vec::new(), Vec::new()];
-            let mut mainv = Vec::new();
-            {
-                let [a, b, c] = &mut t;
-                bcj2_encode(src, Some(size), [&mut mainv, a, b, c])?;
-            }
-            let [call, jump, rc] = t;
+            let mut b = Bcj2Reader::new(src, Some(size));
+            let mut mo = CountW::new(&mut *w);
+            let mut main = self.main_coder(&mut b, size, &mut mo)?;
+            let main_pack = mo.n;
+            // The main stream is shorter than the input it came from.
+            main.0[0].1 = b.total;
+            let mut main = Some(main);
+            let (call, jump, rc) = (b.call, b.jump, b.rc);
             f.coders.push(Coder { id: id::BCJ2, nin: 4, nout: 1, props: vec![] });
             f.unpack.push(size);
             let mut next_in = 4;
             let small = LzmaProps { dict: 1 << 20, fb: 128, mc: 64, lc: 0, lp: 2, pb: 2, ..LzmaProps::level(9) };
             let mut order = Vec::new();
             // Coders are written in the order BCJ2, main, call, jump (+AES).
-            for (k, d) in [&mainv, &call, &jump].into_iter().enumerate() {
-                let mut cr = &d[..];
+            for (k, d) in [&vec![], &call, &jump].into_iter().enumerate() {
                 let (p, outp) = if k == 0 {
-                    let mut o = CountW::new(&mut *w);
-                    let (c, wrapped) = self.main_coder(&mut cr, d.len() as u64, &mut o)?;
-                    let n = o.n;
-                    (n, (c, wrapped))
+                    (main_pack, main.take().unwrap())
                 } else {
                     let s = small.reduce(d.len() as u64);
                     let packed = lzma_encode_mem(s, d);

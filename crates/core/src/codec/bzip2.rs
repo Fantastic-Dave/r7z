@@ -8,19 +8,38 @@ const RUNA: u32 = 0;
 const RUNB: u32 = 1;
 const GROUP: usize = 50;
 
-fn crc_table() -> &'static [u32; 256] {
-    static T: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
+fn crc_tables() -> &'static [[u32; 256]; 8] {
+    static T: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
     T.get_or_init(|| {
-        let mut t = [0; 256];
+        let mut t = [[0; 256]; 8];
         for i in 0..256u32 {
             let mut r = i << 24;
             for _ in 0..8 {
                 r = if r >> 31 == 1 { r << 1 ^ 0x04c11db7 } else { r << 1 };
             }
-            t[i as usize] = r;
+            t[0][i as usize] = r;
+        }
+        for i in 0..256 {
+            for k in 1..8 {
+                let p = t[k - 1][i];
+                t[k][i] = p << 8 ^ t[0][(p >> 24) as usize];
+            }
         }
         t
     })
+}
+fn crc(b: &[u8]) -> u32 {
+    let t = crc_tables();
+    let mut k = !0u32;
+    let mut c = b.chunks_exact(8);
+    for x in &mut c {
+        let a = k ^ u32::from_be_bytes([x[0], x[1], x[2], x[3]]);
+        k = t[7][(a >> 24) as usize] ^ t[6][(a >> 16) as usize & 255] ^ t[5][(a >> 8) as usize & 255] ^ t[4][a as usize & 255] ^ t[3][x[4] as usize] ^ t[2][x[5] as usize] ^ t[1][x[6] as usize] ^ t[0][x[7] as usize];
+    }
+    for &x in c.remainder() {
+        k = k << 8 ^ t[0][(k >> 24 ^ x as u32) as usize];
+    }
+    !k
 }
 
 /// One block after Huffman/MTF decoding, before the inverse BWT.
@@ -186,7 +205,16 @@ impl Parser {
                 }
                 let i = s as usize - 1;
                 let v = mtf[i];
-                mtf.copy_within(0..i, 1);
+                if i < 16 {
+                    // Mostly short moves; not worth a library call.
+                    let mut j = i & 15;
+                    while j > 0 {
+                        mtf[j] = mtf[j - 1];
+                        j -= 1;
+                    }
+                } else {
+                    mtf.copy_within(0..i, 1);
+                }
                 mtf[0] = v;
                 if tt.len() >= max {
                     return Err(bad("BZip2"));
@@ -251,22 +279,21 @@ fn unbwt(mut r: Raw) -> Result<Vec<u8>> {
         }
         out.push(ch as u8);
     }
-    let t = crc_table();
-    let mut k = !0u32;
-    for &x in &out {
-        k = k << 8 ^ t[(k >> 24 ^ x as u32) as usize];
-    }
-    if !k != r.crc && !r.nocrc {
+    if !r.nocrc && crc(&out) != r.crc {
         return Err(Error::Crc);
     }
     Ok(out)
 }
 
+enum Pending {
+    Done(Result<Vec<u8>>),
+    Running(std::thread::JoinHandle<Result<Vec<u8>>>),
+}
 /// Huffman decoding is sequential; the BWT of several blocks runs in parallel.
 pub struct Bzip2Decoder {
     p: Parser,
     threads: usize,
-    ready: std::collections::VecDeque<Result<Vec<u8>>>,
+    ready: std::collections::VecDeque<Pending>,
     cur: Vec<u8>,
     at: usize,
     err: Option<io::Error>,
@@ -299,10 +326,16 @@ impl Read for Bzip2Decoder {
             return Ok(0);
         }
         while self.at == self.cur.len() {
-            if let Some(b) = self.ready.pop_front() {
-                self.cur = b?;
-                self.at = 0;
-                continue;
+            let full = self.ready.len() >= self.threads.min(8);
+            if full || self.p.ended || self.err.is_some() {
+                if let Some(b) = self.ready.pop_front() {
+                    self.cur = match b {
+                        Pending::Done(r) => r?,
+                        Pending::Running(h) => h.join().unwrap_or_else(|_| data("BZip2"))?,
+                    };
+                    self.at = 0;
+                    continue;
+                }
             }
             if let Some(e) = self.err.take() {
                 self.p.ended = true;
@@ -311,26 +344,14 @@ impl Read for Bzip2Decoder {
             if self.p.ended {
                 return Ok(0);
             }
-            let mut raws = Vec::new();
-            while raws.len() < self.threads {
-                match self.p.next() {
-                    Ok(Some(r)) => raws.push(r),
-                    Ok(None) => break,
-                    Err(e) => {
-                        self.err = Some(e);
-                        break;
-                    }
+            match self.p.next() {
+                Ok(Some(r)) if self.threads > 1 => {
+                    // The next block is parsed while this one is untangled.
+                    self.ready.push_back(Pending::Running(std::thread::spawn(move || unbwt(r))));
                 }
-            }
-            if raws.len() < 2 {
-                self.ready.extend(raws.into_iter().map(unbwt));
-            } else {
-                std::thread::scope(|s| {
-                    let hs: Vec<_> = raws.into_iter().map(|r| s.spawn(move || unbwt(r))).collect();
-                    for h in hs {
-                        self.ready.push_back(h.join().unwrap_or_else(|_| data("BZip2")));
-                    }
-                });
+                Ok(Some(r)) => self.ready.push_back(Pending::Done(unbwt(r))),
+                Ok(None) => {}
+                Err(e) => self.err = Some(e),
             }
         }
         let n = out.len().min(self.cur.len() - self.at);
@@ -620,7 +641,7 @@ pub fn bzip2_encode(p: Bzip2Props, threads: usize, src: &mut dyn Read, out: &mut
     let mut buf = vec![0u8; 1 << 16];
     let (mut at, mut end) = (0, 0);
     let mut eof = false;
-    let t = crc_table();
+    let t = &crc_tables()[0];
     let passes = p.passes;
     // Jobs are [crc:4][rle data]; results are [crc:4][bits:4][data].
     let mut next = || -> Result<Option<Vec<u8>>> {

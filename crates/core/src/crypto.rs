@@ -20,13 +20,38 @@ impl CbcDec {
         }
     }
     pub fn run(&mut self, b: &mut [u8]) {
-        for c in b.chunks_exact_mut(16) {
-            let c = c.into();
-            match self {
-                CbcDec::A128(d) => d.decrypt_block_mut(c),
-                CbcDec::A256(d) => d.decrypt_block_mut(c),
-            }
+        // Whole runs at once, so the cipher can work on eight blocks in parallel.
+        let (c, _) = aes::cipher::inout::InOutBuf::from(b).into_chunks();
+        match self {
+            CbcDec::A128(d) => d.decrypt_blocks_inout_mut(c),
+            CbcDec::A256(d) => d.decrypt_blocks_inout_mut(c),
         }
+    }
+}
+/// Random access to CBC encrypted data: a block needs only the one before.
+pub struct CbcSource {
+    pub src: Source,
+    pub key: [u8; 32],
+    pub iv: [u8; 16],
+}
+impl ReadAt for CbcSource {
+    fn read_at(&self, off: u64, out: &mut [u8]) -> io::Result<usize> {
+        let skip = (off & 15) as usize;
+        let start = off - skip as u64;
+        let n = (skip + out.len()).next_multiple_of(16).min(1 << 16);
+        let mut iv = self.iv;
+        if start > 0 {
+            iv.copy_from_slice(&self.src.get(start - 16, 16)?);
+        }
+        let mut b = self.src.upto(start, n)?;
+        b.truncate(b.len() & !15);
+        CbcDec::new(&self.key, &iv).run(&mut b);
+        let k = b.len().saturating_sub(skip).min(out.len());
+        out[..k].copy_from_slice(&b[skip.min(b.len())..][..k]);
+        Ok(k)
+    }
+    fn len(&self) -> u64 {
+        self.src.len() & !15
     }
 }
 /// AES-CBC decryption of a stream made of whole blocks.

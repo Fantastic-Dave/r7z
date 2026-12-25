@@ -213,12 +213,8 @@ fn archive_path(a: &Args, kind: &mut String) -> Result<PathBuf> {
     if let Some(t) = &a.kind {
         let f = fmt::by_name(t).ok_or(Error::Msg(format!("Unknown archive type: {t}")))?;
         *kind = f.name.into();
-    } else if let Some(f) = fmt::by_ext(&ext) {
+    } else if let Some(f) = fmt::by_ext(&ext).filter(|_| a.sfx.is_none()) {
         *kind = f.name.into();
-        if matches!(&*ext, "tgz" | "tpz" | "tbz" | "tbz2" | "txz" | "tlz") && a.archive_mode != 'e' {
-            // These names promise a tar inside, which 7-Zip leaves to the
-            // user; we do it in one go (see `add`).
-        }
     } else {
         *kind = "7z".into();
     }

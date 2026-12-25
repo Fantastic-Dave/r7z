@@ -466,94 +466,141 @@ impl Read for Bcj2Decoder {
 }
 
 /// Splits x86 code into the four BCJ2 streams (main, call, jump, rc).
-pub fn bcj2_encode(src: &mut dyn Read, size: Option<u64>, out: [&mut dyn Write; 4]) -> Result<u64> {
-    let [main, call, jump, rc] = out;
-    let mut probs = [1024u16; 258];
-    let (mut low, mut range, mut cache, mut csize) = (0u64, !0u32, 0u8, 1u64);
-    let mut rcb: Vec<u8> = Vec::new();
-    let mut shift = |low: &mut u64, rcb: &mut Vec<u8>| {
-        if (*low as u32) < 0xff000000 || *low >> 32 != 0 {
-            let c = (*low >> 32) as u8;
-            let mut t = cache;
-            while csize > 0 {
-                rcb.push(t.wrapping_add(c));
+/// BCJ2 encoder. Reading yields the main stream; the three small streams
+/// collect in memory until the end.
+pub struct Bcj2Reader<'a> {
+    src: &'a mut dyn Read,
+    size: Option<u64>,
+    probs: [u16; 258],
+    low: u64,
+    range: u32,
+    cache: u8,
+    csize: u64,
+    buf: Vec<u8>,
+    at: usize,
+    end: usize,
+    eof: bool,
+    done: bool,
+    ip: u64,
+    prev: u8,
+    main: Vec<u8>,
+    main_at: usize,
+    /// Length of the main stream so far.
+    pub total: u64,
+    pub call: Vec<u8>,
+    pub jump: Vec<u8>,
+    pub rc: Vec<u8>,
+}
+impl<'a> Bcj2Reader<'a> {
+    pub fn new(src: &'a mut dyn Read, size: Option<u64>) -> Self {
+        Bcj2Reader {
+            src,
+            size,
+            probs: [1024; 258],
+            low: 0,
+            range: !0,
+            cache: 0,
+            csize: 1,
+            buf: vec![0; 1 << 18],
+            at: 0,
+            end: 0,
+            eof: false,
+            done: false,
+            ip: 0,
+            prev: 0,
+            main: Vec::new(),
+            main_at: 0,
+            total: 0,
+            call: vec![],
+            jump: vec![],
+            rc: vec![],
+        }
+    }
+    fn shift(&mut self) {
+        if (self.low as u32) < 0xff000000 || self.low >> 32 != 0 {
+            let c = (self.low >> 32) as u8;
+            let mut t = self.cache;
+            while self.csize > 0 {
+                self.rc.push(t.wrapping_add(c));
                 t = 0xff;
-                csize -= 1;
+                self.csize -= 1;
             }
-            cache = (*low >> 24) as u8;
+            self.cache = (self.low >> 24) as u8;
         }
-        csize += 1;
-        *low = (*low & 0xffffff) << 8;
-    };
-    let mut buf = vec![0u8; 1 << 18];
-    let (mut at, mut end, mut eof) = (0usize, 0usize, false);
-    let mut ip = 0u64;
-    let mut prev = 0u8;
-    let limit = 0x0f << 24u32;
-    let (mut mb, mut cb, mut jb) = (Vec::new(), Vec::new(), Vec::new());
-    loop {
-        if end - at < 5 && !eof {
-            buf.copy_within(at..end, 0);
-            end -= at;
-            at = 0;
-            let n = read_full(src, &mut buf[end..])?;
-            eof = end + n < buf.len();
-            end += n;
-            main.write_all(&mb)?;
-            call.write_all(&cb)?;
-            jump.write_all(&jb)?;
-            rc.write_all(&rcb)?;
-            mb.clear();
-            cb.clear();
-            jb.clear();
-            rcb.clear();
-            continue;
-        }
-        if at == end {
-            break;
-        }
-        let b = buf[at];
-        at += 1;
-        ip += 1;
-        mb.push(b);
-        let pv = std::mem::replace(&mut prev, b);
-        if !bcj2_is(pv, b) {
-            continue;
-        }
-        let mut conv = false;
-        if end - at >= 4 {
-            let rel = g32(&buf, at);
-            let dest = (ip + 4).wrapping_add(rel as i32 as u64);
-            conv = dest < size.unwrap_or(u64::MAX) && (rel.wrapping_add(limit) >> 1) < limit && ip > 1;
-        }
-        let p = &mut probs[bcj2_idx(pv, b)];
-        let t = *p as u32;
-        let bound = (range >> 11) * t;
-        if !conv {
-            range = bound;
-            *p = (t + ((2048 - t) >> 5)) as u16;
-        } else {
-            low += bound as u64;
-            range -= bound;
-            *p = (t - (t >> 5)) as u16;
-            let rel = g32(&buf, at);
-            ip += 4;
-            prev = buf[at + 3];
-            at += 4;
-            let abs = rel.wrapping_add(ip as u32).to_be_bytes();
-            if b == 0xe8 { &mut cb } else { &mut jb }.extend_from_slice(&abs);
-        }
-        if range < 1 << 24 {
-            range <<= 8;
-            shift(&mut low, &mut rcb);
-        }
+        self.csize += 1;
+        self.low = (self.low & 0xffffff) << 8;
     }
-    for _ in 0..5 {
-        shift(&mut low, &mut rcb);
+    /// Work through one buffer of input.
+    fn fill(&mut self) -> io::Result<()> {
+        const LIMIT: u32 = 0x0f << 24;
+        self.main.clear();
+        self.main_at = 0;
+        self.buf.copy_within(self.at..self.end, 0);
+        self.end -= self.at;
+        self.at = 0;
+        if !self.eof {
+            let n = read_full(&mut self.src, &mut self.buf[self.end..])?;
+            self.eof = self.end + n < self.buf.len();
+            self.end += n;
+        }
+        while self.at < self.end && (self.eof || self.end - self.at >= 5) {
+            let b = self.buf[self.at];
+            self.at += 1;
+            self.ip += 1;
+            self.main.push(b);
+            let pv = std::mem::replace(&mut self.prev, b);
+            if !bcj2_is(pv, b) {
+                continue;
+            }
+            let mut conv = false;
+            if self.end - self.at >= 4 {
+                let rel = g32(&self.buf, self.at);
+                let dest = (self.ip + 4).wrapping_add(rel as i32 as u64);
+                conv = dest < self.size.unwrap_or(u64::MAX) && (rel.wrapping_add(LIMIT) >> 1) < LIMIT && self.ip > 1;
+            }
+            let p = &mut self.probs[bcj2_idx(pv, b)];
+            let t = *p as u32;
+            let bound = (self.range >> 11) * t;
+            if !conv {
+                self.range = bound;
+                *p = (t + ((2048 - t) >> 5)) as u16;
+            } else {
+                self.low += bound as u64;
+                self.range -= bound;
+                *p = (t - (t >> 5)) as u16;
+                let rel = g32(&self.buf, self.at);
+                self.ip += 4;
+                self.prev = self.buf[self.at + 3];
+                self.at += 4;
+                let abs = rel.wrapping_add(self.ip as u32).to_be_bytes();
+                if b == 0xe8 { &mut self.call } else { &mut self.jump }.extend_from_slice(&abs);
+            }
+            if self.range < 1 << 24 {
+                self.range <<= 8;
+                self.shift();
+            }
+        }
+        if self.eof && self.at == self.end {
+            for _ in 0..5 {
+                self.shift();
+            }
+            self.done = true;
+        }
+        self.total += self.main.len() as u64;
+        Ok(())
     }
-    main.write_all(&mb)?;
-    call.write_all(&cb)?;
-    jump.write_all(&jb)?;
-    rc.write_all(&rcb)?;
-    Ok(ip)
+}
+impl Read for Bcj2Reader<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        while self.main_at == self.main.len() {
+            if self.done || out.is_empty() {
+                return Ok(0);
+            }
+            self.fill()?;
+        }
+        let n = out.len().min(self.main.len() - self.main_at);
+        out[..n].copy_from_slice(&self.main[self.main_at..self.main_at + n]);
+        self.main_at += n;
+        Ok(n)
+    }
 }

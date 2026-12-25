@@ -128,6 +128,11 @@ impl<const V8: bool> Model<V8> {
     fn b(&self, o: u32) -> u8 {
         self.m[o as usize]
     }
+    /// `n` consecutive states starting at `s`.
+    #[inline(always)]
+    fn states(&self, s: St, n: u32) -> std::slice::ChunksExact<'_, u8> {
+        self.m[s as usize..s as usize + n as usize * 6].chunks_exact(6)
+    }
     #[inline(always)]
     fn sb(&mut self, o: u32, v: u32) {
         self.m[o as usize] = v as u8
@@ -1299,7 +1304,7 @@ impl<const V8: bool> Model<V8> {
     /// Next byte, or None at the end mark.
     #[inline]
     pub fn decode<R: RangeDec>(&mut self, rc: &mut R) -> io::Result<Option<u8>> {
-        let mut mask = [0xffu8; 256];
+        let mut mask;
         if self.ns(self.min_c) != 1 {
             let mc = self.min_c;
             let mut s = self.stats(mc);
@@ -1317,14 +1322,14 @@ impl<const V8: bool> Model<V8> {
             self.prev_success = 0;
             let mut hi = f;
             let n = self.ns(mc);
-            for _ in 1..n {
+            for x in self.states(s + 6, n - 1) {
                 s += 6;
-                let f = self.freq(s);
+                let f = x[1] as u32;
                 if cnt < hi + f {
+                    let y = x[0];
                     rc.decode(hi, f);
                     rc.normalize()?;
                     self.found = s;
-                    let y = self.sym(s);
                     self.update1();
                     return Ok(Some(y));
                 }
@@ -1335,6 +1340,7 @@ impl<const V8: bool> Model<V8> {
             }
             rc.decode(hi, sf.wrapping_sub(hi));
             self.hi_bits = Self::hb3(self.sym(self.found));
+            mask = [0xffu8; 256];
             let mut s = self.stats(mc);
             for _ in 0..n {
                 mask[self.sym(s) as usize] = 0;
@@ -1353,6 +1359,7 @@ impl<const V8: bool> Model<V8> {
             }
             self.bin[a][b] = p1 as u16;
             self.init_esc = K_ESC[(p1 >> 10) as usize & 15] as u32;
+            mask = [0xffu8; 256];
             mask[self.sym(self.min_c + 2) as usize] = 0;
             self.prev_success = 0;
         }
@@ -1365,9 +1372,8 @@ impl<const V8: bool> Model<V8> {
             let mc = self.min_c;
             let (st, n) = (self.stats(mc), self.ns(mc));
             let mut hi = 0u32;
-            for i in 0..n {
-                let s = st + i * 6;
-                hi += self.freq(s) & mask[self.sym(s) as usize] as u32;
+            for x in self.states(st, n) {
+                hi += (x[1] & mask[x[0] as usize]) as u32;
             }
             let (see, esc) = self.esc_freq(masked);
             let tot = esc + hi;
@@ -1403,9 +1409,9 @@ impl<const V8: bool> Model<V8> {
         }
     }
     /// Encode one byte, or the end mark.
-    fn encode(&mut self, rc: &mut dyn RangeEnc, y: Option<u8>) {
+    fn encode<R: RangeEnc>(&mut self, rc: &mut R, y: Option<u8>) {
         let yy = y.map_or(-1, |v| v as i32);
-        let mut mask = [0xffu8; 256];
+        let mut mask;
         if self.ns(self.min_c) != 1 {
             let mc = self.min_c;
             let mut s = self.stats(mc);
@@ -1420,10 +1426,10 @@ impl<const V8: bool> Model<V8> {
             self.prev_success = 0;
             let mut lo = f;
             let n = self.ns(mc);
-            for _ in 1..n {
+            for x in self.states(s + 6, n - 1) {
                 s += 6;
-                let f = self.freq(s);
-                if self.sym(s) as i32 == yy {
+                let f = x[1] as u32;
+                if x[0] as i32 == yy {
                     rc.encode(lo, f, sf);
                     self.found = s;
                     self.update1();
@@ -1433,6 +1439,7 @@ impl<const V8: bool> Model<V8> {
             }
             rc.encode(lo, sf - lo, sf);
             self.hi_bits = Self::hb3(self.sym(self.found));
+            mask = [0xffu8; 256];
             let st = self.stats(mc);
             for i in 0..n {
                 mask[self.sym(st + i * 6) as usize] = 0;
@@ -1450,6 +1457,7 @@ impl<const V8: bool> Model<V8> {
             }
             self.bin[a][b] = p1 as u16;
             self.init_esc = K_ESC[(p1 >> 10) as usize & 15] as u32;
+            mask = [0xffu8; 256];
             mask[self.sym(self.min_c + 2) as usize] = 0;
             self.prev_success = 0;
         }
@@ -1463,11 +1471,10 @@ impl<const V8: bool> Model<V8> {
             let (see, esc) = self.esc_freq(masked);
             let mut sum = 0u32;
             let mut hit = None;
-            for i in 0..n {
-                let s = st + i * 6;
-                let f = self.freq(s) & mask[self.sym(s) as usize] as u32;
-                if self.sym(s) as i32 == yy {
-                    hit = Some((s, sum, f));
+            for (i, x) in self.states(st, n).enumerate() {
+                let f = (x[1] & mask[x[0] as usize]) as u32;
+                if x[0] as i32 == yy {
+                    hit = Some((st + i as u32 * 6, sum, f));
                 }
                 sum += f;
             }

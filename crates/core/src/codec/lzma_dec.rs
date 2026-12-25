@@ -97,10 +97,29 @@ macro_rules! bit {
         }
     }};
 }
+/// One step down a bit tree without a data dependent branch: these bits are
+/// close to random, so a branch would be mispredicted half the time.
+/// Yields all ones for a 0 bit.
+macro_rules! step {
+    ($p:expr, $range:ident, $code:ident, $buf:ident, $ip:ident) => {{
+        norm!($range, $code, $buf, $ip);
+        let pr = &mut $p;
+        let t = *pr as u32;
+        let bound = ($range >> 11) * t;
+        let (c, zero) = $code.overflowing_sub(bound);
+        let z = 0u32.wrapping_sub(zero as u32);
+        $range = std::hint::select_unpredictable(zero, bound, $range.wrapping_sub(bound));
+        $code = std::hint::select_unpredictable(zero, $code, c);
+        // t += (2048 - t) >> 5 for a 0, t -= t >> 5 for a 1.
+        *pr = t.wrapping_sub((t as i32).wrapping_sub(2017 & z as i32).wrapping_shr(5) as u32) as u16;
+        z
+    }};
+}
 macro_rules! tree {
     ($t:expr, $m:ident, $lim:expr, $range:ident, $code:ident, $buf:ident, $ip:ident) => {
         while $m < $lim {
-            bit!($t[$m], $range, $code, $buf, $ip, { $m <<= 1 }, { $m = $m * 2 + 1 });
+            let z = step!($t[$m], $range, $code, $buf, $ip);
+            $m = $m * 2 + 1 - (z & 1) as usize;
         }
     };
 }
@@ -164,7 +183,9 @@ impl Core {
                         let mut off = 0x100usize;
                         while sym < 0x100 {
                             let b = mb & off;
-                            bit!(lit[(off + b + sym).min(0x2ff)], range, code, buf, ip, { sym <<= 1; off &= !b; }, { sym = sym * 2 + 1; off &= b; });
+                            let z = step!(lit[(off + b + sym).min(0x2ff)], range, code, buf, ip);
+                            sym = sym * 2 + 1 - (z & 1) as usize;
+                            off &= b ^ (z as i32 as isize as usize);
                             mb <<= 1;
                         }
                     } else {
@@ -251,7 +272,9 @@ impl Core {
                             let mut m = 1usize;
                             let mut b = 1u32;
                             while n > 0 {
-                                bit!(p.spec[(base + m) & 127], range, code, buf, ip, { m <<= 1 }, { m = m * 2 + 1; d += b; });
+                                let z = step!(p.spec[(base + m) & 127], range, code, buf, ip);
+                                m = m * 2 + 1 - (z & 1) as usize;
+                                d += b & !z;
                                 b <<= 1;
                                 n -= 1;
                             }
@@ -269,7 +292,9 @@ impl Core {
                             d <<= 4;
                             let mut m = 1usize;
                             for b in 0..4 {
-                                bit!(p.align[m & 15], range, code, buf, ip, { m <<= 1 }, { m = m * 2 + 1; d |= 1 << b; });
+                                let z = step!(p.align[m & 15], range, code, buf, ip);
+                                m = m * 2 + 1 - (z & 1) as usize;
+                                d |= (1 << b) & !z;
                             }
                             if d == !0 {
                                 norm!(range, code, buf, ip);

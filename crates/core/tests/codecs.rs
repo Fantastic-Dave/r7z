@@ -124,8 +124,40 @@ fn filters_round_trip() {
             let e = all(FilterRead::new(&s[..], Filter::Delta(Delta::new(n, true))));
             assert!(all(FilterRead::new(&e[..], Filter::Delta(Delta::new(n, false)))) == s);
         }
-        let (mut a, mut b, mut c, mut r) = (vec![], vec![], vec![], vec![]);
-        bcj2_encode(&mut &s[..], Some(s.len() as u64), [&mut a, &mut b, &mut c, &mut r]).unwrap();
+        let mut m = &s[..];
+        let mut e = Bcj2Reader::new(&mut m, Some(s.len() as u64));
+        let mut a = vec![];
+        e.read_to_end(&mut a).unwrap();
+        let (b, c, r) = (e.call, e.jump, e.rc);
         assert!(all(Bcj2Decoder::new(rd(&a), rd(&b), rd(&c), rd(&r), s.len() as u64)) == s);
+    }
+}
+
+/// Threads must not change the output, also when the dictionary wraps.
+#[test]
+fn lzma2_threads_same_output() {
+    use r7z_core::codec::lzma_enc::*;
+    let mut x = 7u64;
+    let mut d = Vec::new();
+    while d.len() < 3_000_000 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let r = (x >> 33) as usize;
+        if d.len() > 5000 && r & 3 != 0 {
+            let dist = 1 + (r >> 8) % d.len().min(1 << (8 + (r >> 3 & 15)));
+            for _ in 0..3 + (r >> 2 & 31) {
+                d.push(d[d.len() - dist]);
+            }
+        } else {
+            d.push((r >> 4) as u8 & 63);
+        }
+    }
+    for dict in [1 << 16, 1 << 18, 1 << 22] {
+        let p = LzmaProps { dict, ..LzmaProps::level(5) };
+        let one = lzma2_block(p, &d, &|_| false);
+        for walkers in [1, 2, 3, 4, 7] {
+            for _ in 0..3 {
+                assert!(lzma2_block(LzmaProps { walkers, ..p }, &d, &|_| false) == one, "dict {dict} walkers {walkers}");
+            }
+        }
     }
 }

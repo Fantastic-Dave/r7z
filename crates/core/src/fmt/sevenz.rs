@@ -410,6 +410,23 @@ impl Db {
         let p = f.packed.iter().position(|x| *x == i).ok_or(Error::Data("7z header".into()))? + f.first_pack;
         Ok(Box::new(Exact { r: self.src.reader(self.base + self.st.offs[p], self.st.pack[p]), left: self.st.pack[p] }))
     }
+    /// The input as a randomly accessible source, if it is stored in the
+    /// file as it is or just encrypted.
+    fn direct(&self, f: &Folder, fi: usize) -> Result<Option<Source>> {
+        let pack = |fi: usize| -> Option<Source> {
+            let k = f.packed.iter().position(|x| *x == fi)? + f.first_pack;
+            Some(section(&self.src, self.base.checked_add(*self.st.offs.get(k)?)?, *self.st.pack.get(k)?))
+        };
+        let Some(b) = f.binds.iter().find(|b| b.0 == fi) else { return Ok(pack(fi)) };
+        let c = &f.coders[b.1];
+        if c.id != id::AES || c.nin != 1 {
+            return Ok(None);
+        }
+        let Some(src) = pack(f.first_in(b.1)) else { return Ok(None) };
+        let a = SevenAes::parse(&c.props)?;
+        let s: Source = std::sync::Arc::new(CbcSource { src, key: self.key(&a)?, iv: a.iv });
+        Ok(Some(section(&s, 0, f.unpack[b.1])))
+    }
     fn build(&self, f: &Folder, out: usize, depth: usize) -> Result<Rd> {
         if depth > 32 {
             return data("7z coder loop");
@@ -438,9 +455,7 @@ impl Db {
                 let prop = *p.first().ok_or(Error::Unsupported("LZMA2 properties".into()))?;
                 // Multi-block streams decode in parallel when the packed data
                 // comes straight from the file.
-                if self.opts.threads > 1 && !f.binds.iter().any(|b| b.0 == fi) {
-                    let k = f.packed.iter().position(|x| *x == fi).unwrap() + f.first_pack;
-                    let s = section(&self.src, self.base + self.st.offs[k], self.st.pack[k]);
+                if let Some(s) = if self.opts.threads > 1 { self.direct(f, fi)? } else { None } {
                     if let Some(m) = crate::codec::lzma2_mt::Lzma2Mt::new(s, prop, size, self.opts.threads)? {
                         return Ok(Box::new(Exact { r: m, left: size }));
                     }

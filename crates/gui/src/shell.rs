@@ -74,7 +74,9 @@ mod reg {
     }
     pub fn register() -> io::Result<()> {
         let exe = std::env::current_exe()?.display().to_string();
-        let arcs = EXTS.iter().map(|e| format!("System.FileExtension:=\".{e}\"")).collect::<Vec<_>>().join(" OR ");
+        // Explorer evaluates this for every file, so only the usual types.
+        const COMMON: [&str; 22] = ["7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "lz4", "cab", "iso", "wim", "jar", "deb", "rpm", "arj", "lzh", "vhd", "vhdx"];
+        let arcs = COMMON.iter().map(|e| format!("System.FileExtension:=\".{e}\"")).collect::<Vec<_>>().join(" OR ");
         let menu: [(&str, &str, bool); 9] = [
             ("--open", "Open archive", true),
             ("--extract", "Extract files...", true),

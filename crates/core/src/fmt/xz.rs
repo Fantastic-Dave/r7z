@@ -452,7 +452,7 @@ pub fn write_xz(props: LzmaProps, threads: usize, check: &str, filter: Option<Br
     o.block = o.block.min(1 << 28);
     let workers = o.workers(None);
     let mut p = props;
-    p.mf_thread = threads > 1;
+    p.walkers = o.walkers(workers);
     // Results carry [unpadded:8][unpacked:8] in front of the block bytes.
     struct Rec<'a> {
         w: &'a mut dyn Write,
