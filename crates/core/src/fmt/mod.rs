@@ -1,3 +1,4 @@
+pub mod rar;
 pub mod sevenz;
 pub mod sevenz_w;
 pub mod single;
@@ -29,6 +30,7 @@ macro_rules! f {
 pub static FORMATS: &[Format] = &[
     f!("7z", &["7z"], true, Some(|h| at(h, 0, &sevenz::SIG)), |s, o| sevenz::SevenZ::open(s, 0, o)),
     f!("zip", &["zip", "z01", "zipx", "jar", "xpi", "odt", "ods", "docx", "xlsx", "epub", "ipa", "apk", "appx", "cbz"], true, Some(zip::Zip::is), |s, o| zip::Zip::open(s, o)),
+    f!("Rar", &["rar", "r00"], false, Some(rar::is_rar), rar::RarArc::open),
     f!("gzip", &["gz", "gzip", "tgz", "tpz", "apk"], true, Some(|h| at(h, 0, &[0x1f, 0x8b, 8])), single::open_gz),
     f!("bzip2", &["bz2", "bzip2", "tbz2", "tbz"], true, Some(|h| at(h, 0, b"BZh")), single::open_bz2),
     f!("xz", &["xz", "txz"], true, Some(|h| at(h, 0, &[0xfd, b'7', b'z', b'X', b'Z', 0])), single::open_xz),
@@ -66,6 +68,7 @@ fn embedded(src: &Source, h: &[u8], o: &OpenOpts) -> Option<Box<dyn Archive>> {
             let p = pos + i as u64;
             let r = match w[0] {
                 b'7' if w[..6] == sevenz::SIG && w[6] == 0 => guard(|| sevenz::SevenZ::open(src.clone(), p, o)),
+                b'R' if rar::is_rar(w) => guard(|| rar::RarArc::open_at(src.clone(), p, o)),
                 _ => continue,
             };
             match r {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Archives made by 7-Zip must extract with r7z and the other way round.
 # Usage: interop.sh <r7z> [workdir]
-R=$(realpath "$1"); W=${2:-$(mktemp -d)}; mkdir -p "$W"; cd "$W" || exit 1
+export LC_ALL=C.UTF-8; R=$(realpath "$1"); W=${2:-$(mktemp -d)}; mkdir -p "$W"; cd "$W" || exit 1
 rm -rf in o x.*; mkdir -p in/sub/deep "in/emptydir"
 cp /usr/bin/ls in/prog; cp /usr/bin/bash in/sub/bash; seq 1 60000 > in/numbers.txt
 head -c 300000 /dev/urandom > in/random.bin; : > in/zero; printf x > in/one

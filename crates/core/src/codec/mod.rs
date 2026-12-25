@@ -8,4 +8,5 @@ pub mod lzma_dec;
 pub mod lzma_enc;
 pub mod par;
 pub mod ppmd;
+pub mod rar;
 pub mod zstd;
