@@ -9,6 +9,7 @@ pub mod lzma_dec;
 pub mod lzma_enc;
 pub mod lz4;
 pub mod lzh;
+pub mod mpq;
 pub mod msft;
 pub mod par;
 pub mod ppmd;

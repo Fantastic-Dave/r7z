@@ -44,6 +44,7 @@ Already in place: names are stripped of roots, drives, `..`, stream names and re
 - `crates/core/examples/fuzz.rs`: mutates archives of every format, with header checksums disabled so the damage reaches the parsers, and reports panics, hangs and memory use. About 2.7 million cases over some 570 files were run; the last 1.1 million, after these fixes, found nothing new.
 - For the formats added later, another 440,000 cases or so over 525 files of the new formats, and 220,000 more on the old ones; the last 450,000, after the fixes, found nothing new.
 - For the Rockstar and Unreal formats and Oodle, another 1.5 million cases over some 155 files. Since the last fixes only bounds checks inside the Oodle decoder came up, which end that one file.
+- For the Unity, Larian, CD Projekt, RE Engine, Blizzard, Fallout, Ren'Py, RPG Maker and GameMaker formats, over 670,000 cases over 67 files, without a crash, a hang or a memory bomb. Ren'Py's index is a Python pickle, which can run programs when Python loads it; r7z reads the few plain values it needs and runs nothing.
 - `cargo audit`: no known vulnerabilities in the dependencies. One, `chrono`, is reported as no longer maintained.
 
 Fuzzer: `RUSTFLAGS="--cfg r7z_fuzz" cargo run --release --example fuzz -- <seconds> <seed> <out folder> <corpus folder>`

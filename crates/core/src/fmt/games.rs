@@ -4,7 +4,7 @@ use crate::codec::{deflate::Inflate, lz4};
 use crate::error::*;
 use crate::io::*;
 use crate::util::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
 use std::sync::Arc;
 
@@ -35,7 +35,60 @@ impl Files {
         self.a.items.last_mut().unwrap()
     }
 }
-fn table(s: &Source, at: u64, n: u64, each: u64) -> Result<Vec<u8>> {
+/// How to get at an item that is not simply a range of the archive.
+pub type Opener = Box<dyn Fn() -> Result<Rd> + Send + Sync>;
+/// Like `Files`, for archives whose items each have a way of their own.
+pub struct Mixed {
+    pub f: Files,
+    pub how: HashMap<usize, Opener>,
+}
+impl Mixed {
+    pub fn new(kind: &'static str) -> Self {
+        Mixed { f: Files::new(kind), how: HashMap::new() }
+    }
+    /// An item that lies in the archive as it is.
+    pub fn plain(&mut self, name: &str, s: Source) -> &mut Entry {
+        self.f.add(name, s.len(), s)
+    }
+    pub fn packed(&mut self, name: &str, size: u64, packed: u64, method: &str, how: Opener) -> &mut Entry {
+        self.how.insert(self.f.a.items.len(), how);
+        let e = self.f.add(name, size, Arc::new(vec![]));
+        e.packed = Some(packed);
+        e.method = method.into();
+        e
+    }
+    pub fn done(self) -> Result<Box<dyn Archive>> {
+        Ok(Box::new(self))
+    }
+}
+impl Archive for Mixed {
+    fn kind(&self) -> &'static str {
+        self.f.a.kind
+    }
+    fn entries(&self) -> &[Entry] {
+        &self.f.a.items
+    }
+    fn info(&self) -> Vec<(String, String)> {
+        self.f.a.props.clone()
+    }
+    fn stream(&self, i: usize) -> Result<Rd> {
+        match self.how.get(&i) {
+            Some(f) => Ok(Box::new(Exact { r: f()?, left: self.f.a.items[i].size.unwrap_or(0) })),
+            None => self.f.a.stream(i),
+        }
+    }
+    fn source(&self, i: usize) -> Option<Source> {
+        if self.how.contains_key(&i) { None } else { self.f.a.source(i) }
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+/// Part of the archive; shorter if the archive ends before it.
+pub fn part(s: &Source, at: u64, len: u64) -> Source {
+    section(s, at, len.min(s.len().saturating_sub(at)))
+}
+pub(crate) fn table(s: &Source, at: u64, n: u64, each: u64) -> Result<Vec<u8>> {
     let l = n.checked_mul(each).filter(|l| *l <= s.len()).ok_or_else(|| dat("table"))?;
     Ok(s.get(at, l as usize)?)
 }
@@ -201,7 +254,7 @@ pub fn open_vpk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     f.a.done()
 }
 /// Something small that is unpacked whole when it is read.
-struct Packed {
+pub(crate) struct Packed {
     src: Source,
     at: u64,
     len: u64,
@@ -210,7 +263,7 @@ struct Packed {
     d: std::sync::OnceLock<std::result::Result<Vec<u8>, String>>,
 }
 impl Packed {
-    fn new(src: &Source, at: u64, len: u64, size: u64, lz4: bool) -> Source {
+    pub(crate) fn new(src: &Source, at: u64, len: u64, size: u64, lz4: bool) -> Source {
         Arc::new(Packed { src: src.clone(), at, len, size, lz4, d: Default::default() })
     }
     fn load(&self) -> Result<Vec<u8>> {
@@ -381,7 +434,7 @@ pub fn open_ba2(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     }
     f.a.done()
 }
-fn dds(h: u32, w: u32, mips: u8, format: u8, cube: u8) -> Vec<u8> {
+pub(crate) fn dds(h: u32, w: u32, mips: u8, format: u8, cube: u8) -> Vec<u8> {
     let mut b = b"DDS ".to_vec();
     let cube = cube & 1 != 0;
     for x in [124u32, 0x0a1007, h, w, 0, 1, mips as u32] {

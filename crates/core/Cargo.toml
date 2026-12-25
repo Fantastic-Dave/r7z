@@ -45,6 +45,7 @@ r7z-uharc = { path = "../uharc" }
 r7z-oldarc = { path = "../oldarc" }
 r7z-rpf9 = { path = "../rpf9" }
 r7z-ooz = { path = "../ooz" }
+num-bigint = "0.4"
 anyhow = "1"
 
 [target.'cfg(windows)'.dependencies]

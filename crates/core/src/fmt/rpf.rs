@@ -219,7 +219,7 @@ fn rage_key(o: &OpenOpts, first: &[u8], times: u32, ok: impl Fn(&[u8]) -> bool) 
 
 /// Lists of names, one a line (plain or .zst), in the `names` folders.
 /// Only those that are wanted are kept.
-fn find_names(files: &[&str], extra: Option<std::path::PathBuf>, mut hit: impl FnMut(&str)) {
+pub(crate) fn find_names(files: &[&str], extra: Option<std::path::PathBuf>, mut hit: impl FnMut(&str)) {
     let mut v: Vec<_> = keys::dirs("names").iter().flat_map(|d| files.iter().flat_map(move |f| [d.join(f), d.join(format!("{f}.zst"))])).collect();
     v.extend(extra);
     for p in v {

@@ -3,6 +3,9 @@ pub mod disc;
 pub mod disk;
 pub mod fs;
 pub mod games;
+pub mod games2;
+pub mod mpq;
+pub mod unity;
 pub mod keys;
 pub mod rpf;
 pub mod unreal;
@@ -210,6 +213,19 @@ pub static FORMATS: &[Format] = &[
     f!("IoStore", &["utoc"], false, Some(unreal::is_utoc), unreal::open_utoc),
     f!("Ucas", &["ucas"], false, None, unreal::open_ucas),
     f!("UnrealPak", &["pak"], false, Some(|_| false), unreal::open_pak),
+    f!("Mpq", &["mpq", "w3m", "w3x", "scm", "scx", "sc2map", "sc2mod", "sc2replay", "s2ma"], false, Some(mpq::is_mpq), mpq::open),
+    f!("Fallout", &["dat"], false, None, games2::open_fallout),
+    f!("RenPy", &["rpa"], false, Some(games2::is_rpa), games2::open_rpa),
+    f!("RpgMaker", &["rgssad", "rgss2a", "rgss3a"], false, Some(games2::is_rgss), games2::open_rgss),
+    f!("GameMaker", &["win", "unx", "ios", "droid"], false, Some(games2::is_gamemaker), games2::open_gamemaker),
+    f!("Larian", &["pak", "lsv"], false, Some(|h| at(h, 0, b"LSPK")), games2::open_lspk),
+    f!("Witcher", &["bundle"], false, Some(|h| at(h, 0, b"POTATO70")), games2::open_witcher),
+    f!("Cyberpunk", &["archive"], false, Some(|h| at(h, 0, b"RDAR")), games2::open_cyberpunk),
+    f!("REEngine", &["pak"], false, Some(|h| at(h, 0, b"KPKA")), games2::open_re),
+    f!("Unity", &["unity3d", "bundle", "ab", "assetbundle"], false, Some(unity::is_bundle), unity::open),
+    f!("UnityFS", &[], false, Some(|_| false), unity::open_raw),
+    f!("UnityAssets", &["assets"], false, Some(|_| false), unity::open_assets),
+    f!("UnityWebData", &["data"], false, Some(|h| at(h, 0, b"UnityWebData1.0\0")), unity::open_web),
     f!("Pak", &["pak"], false, Some(|h| at(h, 0, b"PACK")), games::open_pak),
     f!("Wad", &["wad"], false, Some(games::is_wad), games::open_wad),
     f!("Grp", &["grp"], false, Some(|h| at(h, 0, b"KenSilverman")), games::open_grp),
@@ -344,7 +360,7 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         return Ok(a);
     }
     let mut c: Vec<&Format> = FORMATS.iter().filter(|f| f.sig.map_or(f.exts.contains(&&*ext), |s| s(&h))).collect();
-    if h.starts_with(b"conectix") || c.is_empty() && src.len() > 512 {
+    if h.starts_with(b"conectix") || (c.is_empty() || matches!(&*ext, "pak" | "lsv")) && src.len() > 512 {
         // Formats recognised by their last sector.
         let t = src.get(src.len() - 512, 512)?;
         if t[448..].starts_with(b"AVBf\0\0\0\x01") {
@@ -352,6 +368,15 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         }
         if unreal::is_pak(&src) {
             c.push(by_name("UnrealPak").unwrap());
+        }
+        if t[508..] == *b"LSPK" {
+            c.push(by_name("Larian").unwrap());
+        }
+        if c.is_empty() && unity::is_serial(&src) {
+            c.push(by_name("UnityAssets").unwrap());
+        }
+        if c.is_empty() && ext == "pak" {
+            c.push(by_name("Larian").unwrap());
         }
         if disc::nrg_at(&t[500..]).is_some() {
             c.push(by_name("Nrg").unwrap());

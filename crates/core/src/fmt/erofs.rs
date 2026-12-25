@@ -450,6 +450,10 @@ impl ZFile {
 }
 /// The first `n` bytes of an LZ4 block, which may hold more.
 pub fn lz4_part(b: &[u8], n: usize) -> Result<Vec<u8>> {
+    let bad = || Error::Data("LZ4".into());
+    if n == 0 {
+        return Ok(vec![]);
+    }
     // Nothing in LZ4 grows more than 255 times.
     let mut o = Vec::with_capacity(n.min(b.len().saturating_mul(256)));
     let mut i = 0;

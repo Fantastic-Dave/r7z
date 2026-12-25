@@ -23,12 +23,12 @@ Explorer's right-click menu: in `r7zfm`, Tools > Explorer right-click menu (or `
 - **Discs:** iso, udf, bin/cue, img/ccd, mdf/mds, nrg, cdi, gdi, chd, cso, zso, isz, ecm
 - **Disks and images:** dmg, vhd, vhdx (also with a parent), vmdk, vdi, qcow, E01, adf, hdf, d64, t64, atr; mbr, gpt, apm, lvm, Android super and vbmeta, UEFI firmware
 - **File systems:** ntfs (also files packed by `compact /exe`), fat, exfat, ext2-4, hfs+, apfs, zfs, ufs, squashfs, cramfs, erofs, romfs, littlefs, zealfs
-- **Games:** Rockstar rpf (GTA IV, V and VI, Red Dead Redemption 1 and 2, Max Payne 3, Midnight Club) and img, Unreal Engine pak and utoc/ucas, Quake pak, wad, grp, vpk, bsa, ba2, Godot pck
+- **Games:** Rockstar rpf (GTA IV, V and VI, Red Dead Redemption 1 and 2, Max Payne 3, Midnight Club) and img, Unreal Engine pak and utoc/ucas, Unity (asset bundles, `.assets`, web builds), Fallout and Elder Scrolls (Fallout 1 and 2 dat, bsa, ba2 up to Starfield), Blizzard mpq and maps, Larian pak and lsv (Divinity: Original Sin 1 and 2, Baldur's Gate 3), The Witcher 3 bundle, Cyberpunk 2077 archive, Capcom RE Engine pak, Ren'Py rpa, RPG Maker (XP, VX, VX Ace), GameMaker data files, Quake pak, wad, grp, vpk, Godot pck
 - **Mail, documents, data:** eml, mht, mbox, winmail.dat, pdf (embedded streams), chm, hxs, OneNote, swf, flv, registry hives, pri, gguf, safetensors, uuencode, xxencode, yEnc, base64, Intel hex
 
 ### Encrypted game archives
 
-r7z has no game's keys in it. It looks for them in your own copy of the game.
+r7z has no keys of these games in it. It looks for them in your own copy of the game.
 
 | Archive | Where the key comes from |
 |---|---|
@@ -41,6 +41,16 @@ The program is found by itself if it is in the archive's folder or one above it.
 
 GTA VI and Red Dead Redemption 2 archives hold no file names, only hashes of them. `names/gta6.txt.zst` beside r7z has the 787,000 that vicerpf found (about 80% of the files); a list of your own can be put there as `rdr2.txt`. A list made by vicerpf on the same computer is used too.
 
+Mpq, RE Engine, Ren'Py and RPG Maker archives need no key from you: theirs is in the archive, or the same in every game and built into r7z (RE Engine's, from ree-pak-rs).
+
+RE Engine and Cyberpunk 2077 archives know their files by hashes too, as do some mpq archives. Put a list of paths, one a line, into the `names` folder as `re.txt`, `cyberpunk.txt` or `mpq.txt`; modding tools for these games come with such lists. Without one the files have their hash for a name (Cyberpunk mods bring their own names). An encrypted mpq file that was stored without packing cannot be read without its name.
+
+### What comes out of game archives
+
+Unity files hold objects of the engine rather than files. Textures come out as `.dds`, `.ktx`, `.astc` or `.crn` (upside down, as Unity keeps them), sounds as `.fsb`, texts, fonts and videos as they are, and all else (meshes, materials, scripts' data ...) as the raw object, `.dat`. `-tUnityFS` shows a bundle's inner files instead. Bundles that a game encrypted itself do not open.
+
+GameMaker's textures, sounds and strings come out as files, the rest as raw blocks. Files of Cyberpunk 2077 with buffers keep those packed, as the modding tools do.
+
 GTA V resources come out as RSC7 files, those of GTA VI and Red Dead Redemption 2 as unpacked RSC8 files. Unreal assets come out as they are stored; IoStore's are not converted back to the older kind.
 
 `r7z i` lists all names and extensions; `-t<name>` forces one.
@@ -49,7 +59,7 @@ Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLA
 
 ### Tested only with files made for the purpose
 
-No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas. (Unreal pak was tested with files from Epic's own tool, Oodle with real samples.) Not tried on any file at all: StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
+No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, Fallout dat, Larian, The Witcher 3, Cyberpunk 2077, RE Engine, GameMaker, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas. (Unreal pak was tested with files from Epic's own tool, Oodle with real samples, mpq with StormLib, Unity with four bundles from games and made-up files of every version since 5.1, Ren'Py and RPG Maker with one sample of each kind.) Not tried on any file at all: StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
 
 ### Not there
 
@@ -60,7 +70,7 @@ No original file was at hand for these, so expect the odd surprise: Inno Setup b
 - The uninstaller that NSIS builds on the user's machine is not reconstructed
 - Compressed wim output (wim is written uncompressed); creating most of the formats above
 - Updating multi-volume archives
-- Writing game archives; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
+- Writing game archives; Unity before 5 beyond raw objects, Unity Switch and console textures; ba2 textures for PS4; mpq's patch chains; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
 - A shell extension DLL and drag-and-drop out of the file manager window; `7z.dll` for use by other programs
 
 ## Building
