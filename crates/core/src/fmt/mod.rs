@@ -4,6 +4,7 @@ pub mod fs;
 pub mod iso;
 pub mod lz4f;
 pub mod misc;
+pub mod old;
 pub mod rar;
 pub mod sevenz;
 pub mod sevenz_w;
@@ -80,6 +81,25 @@ pub static FORMATS: &[Format] = &[
     f!("Nsis", &["nsis"], false, None, misc::open_nsis),
     f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
     f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
+    f!("Uha", &["uha"], false, Some(|h| at(h, 0, b"UHA") && h.get(3).map_or(false, |v| *v < 0x10)), old::open_uha),
+    f!("Ace", &["ace"], false, Some(|h| at(h, 7, b"**ACE**")), old::open_ace),
+    f!("Zoo", &["zoo"], false, Some(|h| le32(h, 20) == 0xfdc4a7dc), old::open_zoo),
+    f!("Arc", &["arc", "pak", "ark"], false, Some(|h| h.len() > 29 && h[0] == 0x1a && (1..=11).contains(&h[1]) && h[2] > 32 && h[2] < 127), old::open_arc),
+    f!("Ha", &["ha"], false, Some(|h| at(h, 0, b"HA") && h.len() > 20 && matches!(h[4], 0x20..=0x22 | 0x2e | 0x2f)), old::open_ha),
+    f!("Jar16", &["j"], false, Some(|h| at(h, 14, b"\x1aJar\x1b")), old::open_jar),
+    f!("Uc2", &["uc2"], false, Some(|h| at(h, 0, b"UC2\x1a")), old::open_uc2),
+    f!("Sqz", &["sqz"], false, Some(|h| at(h, 0, b"HLSQZ")), old::open_sqz),
+    f!("Hyp", &["hyp"], false, Some(|h| at(h, 0, b"\x1aHP") || at(h, 0, b"\x1aST")), old::open_hyp),
+    f!("Sq", &["sq", "sq2", "qqq"], false, Some(|h| at(h, 0, &[0x76, 0xff])), old::open_sq),
+    f!("Lzx", &["lzx"], false, Some(|h| at(h, 0, b"LZX")), old::open_lzx),
+    f!("Dms", &["dms"], false, Some(|h| at(h, 0, b"DMS!")), old::open_dms),
+    f!("Amiga", &["adf", "hdf"], false, Some(|h| at(h, 0, b"DOS") || (0..16).any(|i| at(h, i * 512, b"RDSK"))), old::open_amiga),
+    f!("D64", &["d64"], false, None, old::open_d64),
+    f!("T64", &["t64"], false, Some(|h| at(h, 0, b"C64")), old::open_t64),
+    f!("Lynx", &["lnx"], false, None, old::open_lnx),
+    f!("Atr", &["atr"], false, Some(|h| at(h, 0, &[0x96, 0x02])), old::open_atr),
+    f!("PackIce", &["pi9"], false, Some(old::is_packice), old::open_packice),
+    f!("Ice", &["ice"], false, None, old::open_ice),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),

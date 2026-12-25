@@ -20,6 +20,8 @@ ruzstd = "0.9.1"
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 getrandom = "0.2"
 lzfse_rust = "0.2"
+r7z-uharc = { path = "../uharc" }
+r7z-oldarc = { path = "../oldarc" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_Security", "Win32_System_IO", "Win32_Globalization"] }

@@ -1,0 +1,18 @@
+[package]
+name = "r7z-oldarc"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Decoders for DOS, Amiga, Atari and Commodore archives, vendored from unarc-rs"
+
+[dependencies]
+log = "0.4"
+crc32fast = "1"
+crc16 = "0.4"
+chrono = { version = "0.4", default-features = false }
+delharc = { version = "0.8", default-features = false, features = ["std", "lh1"] }
+salzweg = "0.1.4"
+bitstream-io = "4"
+thiserror = "2"
+blowfish = "0.10"
+sha1 = "0.11"
