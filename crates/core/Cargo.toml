@@ -31,6 +31,7 @@ streebog = "0.10"
 chacha20 = "0.9"
 getrandom = "0.2"
 lzfse_rust = "0.2"
+apfs = "0.5"
 r7z-uharc = { path = "../uharc" }
 r7z-oldarc = { path = "../oldarc" }
 

@@ -3,6 +3,7 @@ pub mod disk;
 pub mod fs;
 pub mod iso;
 pub mod misc;
+pub mod apfs;
 pub mod extra;
 pub mod old;
 pub mod rar;
@@ -94,6 +95,7 @@ pub static FORMATS: &[Format] = &[
     f!("Nsis", &["nsis"], false, None, misc::open_nsis),
     f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
     f!("MachO", &["macho", "dylib"], false, Some(misc::is_macho), misc::open_macho),
+    f!("APFS", &["apfs"], false, Some(apfs::is_apfs), apfs::open),
     f!("LVM", &["lvm"], false, Some(extra::is_lvm), extra::open_lvm),
     f!("LP", &["lpimg"], false, Some(|h| at(h, 4096, b"gDla\x34\0\0\0")), extra::open_lp),
     f!("AVB", &["avb"], false, None, extra::open_avb),
