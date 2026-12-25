@@ -2,7 +2,6 @@ pub mod cab;
 pub mod disk;
 pub mod fs;
 pub mod iso;
-pub mod lz4f;
 pub mod misc;
 pub mod old;
 pub mod rar;
@@ -36,6 +35,14 @@ macro_rules! f {
         Format { name: $n, exts: $e, write: $w, sig: $s, open: $o }
     };
 }
+/// The magic number behind any skippable frames; 0 if out of sight.
+fn after_skip(h: &[u8]) -> u32 {
+    let mut at = 0usize;
+    while h.len() >= at.saturating_add(8) && le32(h, at) & 0xfffffff0 == 0x184d2a50 {
+        at = at.saturating_add(8 + le32(h, at + 4) as usize);
+    }
+    if h.len() >= at.saturating_add(4) { le32(h, at) } else { 0 }
+}
 pub static FORMATS: &[Format] = &[
     f!("7z", &["7z"], true, Some(|h| at(h, 0, &sevenz::SIG)), |s, o| sevenz::SevenZ::open(s, 0, o)),
     f!("zip", &["zip", "z01", "zipx", "jar", "xpi", "odt", "ods", "docx", "xlsx", "epub", "ipa", "apk", "appx", "cbz"], true, Some(zip::Zip::is), |s, o| zip::Zip::open(s, o)),
@@ -43,7 +50,7 @@ pub static FORMATS: &[Format] = &[
     f!("gzip", &["gz", "gzip", "tgz", "tpz", "apk"], true, Some(|h| at(h, 0, &[0x1f, 0x8b, 8])), single::open_gz),
     f!("bzip2", &["bz2", "bzip2", "tbz2", "tbz"], true, Some(|h| at(h, 0, b"BZh")), single::open_bz2),
     f!("xz", &["xz", "txz"], true, Some(|h| at(h, 0, &[0xfd, b'7', b'z', b'X', b'Z', 0])), single::open_xz),
-    f!("zstd", &["zst", "zstd", "tzst", "tzstd"], false, Some(|h| le32(h, 0) == 0xfd2fb528 || le32(h, 0) & 0xfffffff0 == 0x184d2a50), single::open_zst),
+    f!("zstd", &["zst", "tzst", "zstd", "tzstd"], true, Some(|h| after_skip(h) == 0xfd2fb528 || after_skip(h) == 0 && le32(h, 0) & 0xfffffff0 == 0x184d2a50), single::open_zst),
     f!("Z", &["z", "taz"], false, Some(|h| at(h, 0, &[0x1f, 0x9d])), single::open_z),
     f!("tar", &["tar", "ova"], true, Some(tar::checksum_ok), tar::Tar::open),
     f!("wim", &["wim", "swm", "esd", "ppkg"], true, Some(wim::Wim::is), wim::Wim::open),
@@ -76,7 +83,12 @@ pub static FORMATS: &[Format] = &[
     f!("Xar", &["xar", "pkg", "xip"], false, Some(|h| at(h, 0, b"xar!")), misc::open_xar),
     f!("Compound", &["msi", "msp", "doc", "xls", "ppt", "msg"], false, Some(misc::is_com), misc::open_com),
     f!("Chm", &["chm", "chi", "chw"], false, Some(|h| at(h, 0, b"ITSF")), misc::open_chm),
-    f!("lz4", &["lz4", "tlz4"], false, Some(|h| le32(h, 0) == 0x184d2204 || le32(h, 0) == 0x184c2102), lz4f::open),
+    f!("lz4", &["lz4", "tlz4"], true, Some(|h| matches!(after_skip(h), 0x184d2204 | 0x184c2102)), single::open_lz4),
+    f!("lz5", &["lz5", "tlz5"], true, Some(|h| after_skip(h) == 0x184d2205), single::open_lz4),
+    f!("lizard", &["liz", "tliz"], true, Some(|h| after_skip(h) == 0x184d2206), single::open_lz4),
+    f!("brotli", &["br", "tbr", "brotli"], true, None, single::open_br),
+    f!("lzip", &["lz"], true, Some(|h| at(h, 0, b"LZIP\x01")), single::open_lzip),
+    f!("lzop", &["lzo", "tzo"], false, Some(|h| at(h, 0, b"\x89LZO\0\r\n\x1a\n")), single::open_lzop),
     f!("PE", &["exe", "dll", "sys", "ocx", "scr", "efi"], false, Some(misc::is_pe), misc::open_pe),
     f!("Nsis", &["nsis"], false, None, misc::open_nsis),
     f!("ELF", &["elf", "so"], false, Some(misc::is_elf), misc::open_elf),
@@ -314,7 +326,7 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "zip" => zip::create(items, old, o, w, p),
         "tar" => tar::create(items, old, o, w, p),
         "wim" => wim::create(items, old, o, w, p),
-        "gzip" | "bzip2" | "xz" | "lzma" => single::write(kind, items, old, o, w, p),
+        "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip" => single::write(kind, items, old, o, w, p),
         _ => unsup(format!("creating {kind} archives")),
     }
 }

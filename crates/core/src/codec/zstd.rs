@@ -1,22 +1,29 @@
-//! Zstandard, on top of the `ruzstd` crate.
-use crate::error::bad;
+//! Zstandard, on top of the `zstd-native` crate (a Rust port of libzstd).
+use crate::error::*;
 use crate::io::*;
-use std::io::{self, Read};
+use crate::util::check_mem;
+use std::io::{self, Read, Write};
+use zstd_native as z;
 
-/// Decodes all frames of a stream, skippable ones included.
+/// Decodes all frames of a stream, skippable ones included, and stops
+/// quietly at anything else that follows them.
 pub struct ZstdDecoder {
-    d: ruzstd::decoding::FrameDecoder,
+    d: z::StreamDecoder,
     inp: ByteIn,
-    active: bool,
     any: bool,
+    inside: bool,
 }
 impl ZstdDecoder {
     pub fn new(inp: ByteIn) -> Self {
-        ZstdDecoder { d: ruzstd::decoding::FrameDecoder::new(), inp, active: false, any: false }
+        let mut d = z::StreamDecoder::new();
+        // Frames may ask for windows of up to 2 GB.
+        d.set_window_log_max((20..=31).rev().find(|l| check_mem(1 << l).is_ok()).unwrap_or(20));
+        d.set_ignore_checksum(cfg!(r7z_fuzz)).ok();
+        ZstdDecoder { d, inp, any: false, inside: false }
     }
-    pub fn into_input(self) -> ByteIn {
-        self.inp
-    }
+}
+fn err(e: z::Error) -> io::Error {
+    if e == z::Error::Truncated { io::ErrorKind::UnexpectedEof.into() } else { bad(&format!("ZSTD: {e}")) }
 }
 impl Read for ZstdDecoder {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -24,45 +31,45 @@ impl Read for ZstdDecoder {
             return Ok(0);
         }
         loop {
-            if !self.active {
+            if !self.inside {
                 let p = self.inp.peek(4)?;
-                if p.is_empty() && self.any {
-                    return Ok(0);
-                }
-                let m = le32(p, 0);
-                if m & 0xfffffff0 == 0x184d2a50 {
-                    self.inp.skip(4)?;
-                    let mut n = [0; 4];
-                    self.inp.read_exact(&mut n)?;
-                    self.inp.skip(u32::from_le_bytes(n) as u64)?;
-                    self.any = true;
-                    continue;
-                }
-                if m != 0xfd2fb528 {
+                let m = if p.len() == 4 { le32(p, 0) } else { 0 };
+                if m & 0xfffffff0 != 0x184d2a50 && m != 0xfd2fb528 {
                     return if self.any { Ok(0) } else { Err(bad("ZSTD")) };
                 }
-                self.d.reset(&mut self.inp).map_err(|e| bad(&format!("ZSTD: {e}")))?;
-                self.active = true;
                 self.any = true;
             }
-            while self.d.can_collect() < out.len() && !self.d.is_finished() {
-                self.d.decode_blocks(&mut self.inp, ruzstd::decoding::BlockDecodingStrategy::UptoBytes(out.len().max(1 << 17))).map_err(|e| bad(&format!("ZSTD: {e}")))?;
-                if self.d.can_collect() > 0 {
-                    break;
-                }
+            self.inp.ensure(1)?;
+            let b = &self.inp.buf[self.inp.pos..self.inp.end];
+            let eof = b.is_empty();
+            let p = self.d.decode(b, out).map_err(err)?;
+            self.inp.pos += p.read;
+            self.inside = !p.at_frame_boundary;
+            if p.written > 0 {
+                return Ok(p.written);
             }
-            let n = self.d.read(out)?;
-            if n > 0 {
-                return Ok(n);
-            }
-            if self.d.is_finished() {
-                self.active = false;
-                if let (Some(a), Some(b)) = (self.d.get_checksum_from_data(), self.d.get_calculated_checksum()) {
-                    if a != b {
-                        return Err(crate::error::Error::Crc.into());
-                    }
-                }
+            if eof && self.inside {
+                return Err(io::ErrorKind::UnexpectedEof.into());
             }
         }
     }
+}
+
+pub fn encode(level: i32, threads: usize, size: Option<u64>, src: &mut dyn Read, w: &mut dyn Write) -> Result<()> {
+    let mut e = z::Encoder::new(w, level);
+    e.set_libzstd_identical(false)?;
+    if let Some(s) = size {
+        e.set_pledged_src_size(Some(s))?;
+    } else {
+        e.set_checksum(true)?;
+    }
+    if threads > 1 {
+        e.set_workers(threads as u32)?;
+    }
+    if level >= 20 {
+        e.set_long_distance_matching(z::LongDistanceMatching::Enabled)?;
+    }
+    io::copy(&mut io::BufReader::with_capacity(1 << 17, src), &mut e)?;
+    e.finish()?.flush()?;
+    Ok(())
 }

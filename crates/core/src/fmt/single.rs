@@ -2,11 +2,11 @@
 //! small oddities (mslz, base64, ihex, ppmd).
 use super::xz;
 use crate::arc::*;
-use crate::codec::{bzip2, deflate, lzma_dec::*, lzma_enc, ppmd, zstd};
+use crate::codec::{brotli, bzip2, lz4, deflate, lzma_dec::*, lzma_enc, ppmd, zstd};
 use crate::error::*;
 use crate::io::*;
 use crate::util::*;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 
 type Opener = Box<dyn Fn(&Source) -> Result<Rd> + Send + Sync>;
 pub struct Single {
@@ -243,6 +243,224 @@ pub fn open_zst(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         };
     }
     Ok(Box::new(mk("zstd", src, e, "ZSTD", Box::new(|s| Ok(Box::new(zstd::ZstdDecoder::new(ByteIn::new(Box::new(s.reader(0, s.len()))))))))))
+}
+
+pub fn open_lz4(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let h = src.upto(0, 256)?;
+    // Multi-threaded tools put a small skippable frame first.
+    let mut at = 0;
+    while h.len() >= at + 8 && le32(&h, at) & 0xfffffff0 == 0x184d2a50 {
+        at = at.saturating_add(8 + le32(&h, at + 4) as usize);
+    }
+    let m = if h.len() >= at + 4 { le32(&h, at) } else { 0 };
+    let k = match m {
+        0x184d2204 | 0x184c2102 => lz4::Kind::Lz4,
+        0x184d2205 => lz4::Kind::Lz5,
+        0x184d2206 => lz4::Kind::Lizard,
+        _ => return Err(Error::NotArchive),
+    };
+    let mut e = Entry { path: inner_name(&o.name, &[(".tlz4", ".tar"), (".tlz5", ".tar"), (".tliz", ".tar"), (".lz4", ""), (".lz5", ""), (".liz", "")]), ..Default::default() };
+    if at == 0 && m != 0x184c2102 && h.len() > 14 && h[4] & 8 != 0 {
+        e.size = Some(le64(&h, 6));
+    }
+    let kind = ["lz4", "lz5", "lizard"][k as usize];
+    Ok(Box::new(mk(kind, src, e, k.name(), Box::new(move |s| Ok(Box::new(lz4::FrameDecoder::new(ByteIn::new(Box::new(s.reader(0, s.len()))), k)))))))
+}
+/// Plain Brotli has no signature: only a `.br` name or the framed variant
+/// gets here, and the start has to decode.
+pub fn open_br(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let mk_r = |s: &Source| -> Result<Rd> { Ok(Box::new(brotli::BrotliDecoder::new(ByteIn::new(Box::new(s.reader(0, s.len()))))?)) };
+    let mut t = [0; 4096];
+    if read_full(&mut mk_r(&src)?, &mut t).is_err() {
+        return Err(Error::NotArchive);
+    }
+    let e = Entry { path: inner_name(&o.name, &[(".tbr", ".tar"), (".br", ""), (".brotli", "")]), ..Default::default() };
+    Ok(Box::new(mk("brotli", src, e, "BROTLI", Box::new(mk_r))))
+}
+
+/// lzip: LZMA members with a CRC and sizes after each.
+struct Lzip {
+    d: Option<LzmaDecoder>,
+    h: crc32fast::Hasher,
+    n: u64,
+    start: u64,
+    done: bool,
+}
+fn lzip_member(mut b: ByteIn) -> io::Result<LzmaDecoder> {
+    let mut h = [0; 6];
+    b.read_exact(&mut h)?;
+    if h[..4] != *b"LZIP" || h[4] != 1 {
+        return Err(bad("LZIP"));
+    }
+    let d = 1u32 << (h[5] & 31).min(29);
+    let d = d - (d >> 4) * (h[5] >> 5) as u32;
+    let mut p = [0x5d, 0, 0, 0, 0];
+    p[1..].copy_from_slice(&d.to_le_bytes());
+    Ok(LzmaDecoder::new(b, &p, None)?)
+}
+impl Read for Lzip {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        while !self.done {
+            let n = self.d.as_mut().unwrap().read(out)?;
+            if n > 0 {
+                self.h.update(&out[..n]);
+                self.n += n as u64;
+                return Ok(n);
+            }
+            let mut b = self.d.take().unwrap().inp;
+            let mut t = [0; 20];
+            b.read_exact(&mut t)?;
+            let ok = same(std::mem::take(&mut self.h).finalize(), le32(&t, 0)) && le64(&t, 4) == self.n && le64(&t, 12) == b.consumed() - self.start;
+            self.n = 0;
+            self.start = b.consumed();
+            self.done = b.peek(4)? != b"LZIP";
+            if !ok {
+                self.done = true;
+                return Err(Error::Crc.into());
+            }
+            if !self.done {
+                self.d = Some(lzip_member(b)?);
+            }
+        }
+        Ok(0)
+    }
+}
+pub fn open_lzip(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let t = src.get(src.len().checked_sub(20).ok_or(Error::NotArchive)?, 20)?;
+    let mut e = Entry { path: inner_name(&o.name, &[(".tlz", ".tar"), (".lz", "")]), ..Default::default() };
+    if le64(&t, 12) == src.len() {
+        e.size = Some(le64(&t, 4));
+    }
+    Ok(Box::new(mk("lzip", src, e, "LZMA", Box::new(|s| Ok(Box::new(Lzip { d: Some(lzip_member(ByteIn::new(Box::new(s.reader(0, s.len()))))?), h: Default::default(), n: 0, start: 0, done: false }))))))
+}
+
+/// lzop: LZO1X blocks behind a header with name and time.
+struct Lzop {
+    b: ByteIn,
+    flags: u32,
+    out: io::Cursor<Vec<u8>>,
+    done: bool,
+}
+struct LzopHead {
+    flags: u32,
+    time: u32,
+    name: Vec<u8>,
+}
+fn lzop_head(b: &mut ByteIn) -> io::Result<LzopHead> {
+    let mut m = [0; 9];
+    b.read_exact(&mut m)?;
+    if m != *b"\x89LZO\0\r\n\x1a\n" {
+        return Err(Error::NotArchive.into());
+    }
+    let num = |b: &mut ByteIn, n: usize| -> io::Result<u32> {
+        let mut v = 0;
+        for _ in 0..n {
+            v = v << 8 | b.byte()? as u32;
+        }
+        Ok(v)
+    };
+    let v = num(b, 2)?;
+    num(b, 2)?;
+    if v >= 0x940 {
+        num(b, 2)?;
+    }
+    let method = b.byte()?;
+    if v >= 0x940 {
+        b.byte()?;
+    }
+    if !(1..=3).contains(&method) {
+        return Err(Error::Unsupported(format!("LZO method {method}")).into());
+    }
+    let flags = num(b, 4)?;
+    if flags & 0x800 != 0 {
+        num(b, 4)?;
+    }
+    num(b, 4)?;
+    let time = num(b, 4)?;
+    if v >= 0x940 {
+        num(b, 4)?;
+    }
+    let n = b.byte()? as usize;
+    let mut name = vec![0; n];
+    b.read_exact(&mut name)?;
+    num(b, 4)?;
+    if flags & 0x40 != 0 {
+        let n = num(b, 4)?;
+        b.skip(n as u64 + 4)?;
+    }
+    Ok(LzopHead { flags, time, name })
+}
+impl Read for Lzop {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let n = self.out.read(out)?;
+            if n > 0 || out.is_empty() || self.done {
+                return Ok(n);
+            }
+            let mut w = [0; 4];
+            self.b.read_exact(&mut w)?;
+            let size = u32::from_be_bytes(w) as usize;
+            if size == 0 {
+                if self.b.peek(9)? == b"\x89LZO\0\r\n\x1a\n" {
+                    self.flags = lzop_head(&mut self.b)?.flags;
+                    continue;
+                }
+                self.done = true;
+                return Ok(0);
+            }
+            self.b.read_exact(&mut w)?;
+            let packed = u32::from_be_bytes(w) as usize;
+            if size > 64 << 20 || packed > size {
+                return Err(bad("LZO"));
+            }
+            let f = self.flags;
+            let mut sum = |on: bool| -> io::Result<Option<u32>> {
+                Ok(if on {
+                    self.b.read_exact(&mut w)?;
+                    Some(u32::from_be_bytes(w))
+                } else {
+                    None
+                })
+            };
+            let (a, c) = (sum(f & 1 != 0)?, sum(f & 0x100 != 0)?);
+            if packed < size {
+                sum(f & 2 != 0)?;
+                sum(f & 0x200 != 0)?;
+            }
+            let d = read_chunk(&mut self.b, packed)?;
+            if d.len() < packed {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            let d = if packed < size { crate::codec::lzh::lzo1x(&d, size)? } else { d };
+            if d.len() != size || c.is_some_and(|c| !same(c, crc32fast::hash(&d))) || a.is_some_and(|a| !same(a, adler32(&d))) {
+                return Err(Error::Crc.into());
+            }
+            self.out = io::Cursor::new(d);
+        }
+    }
+}
+pub fn open_lzop(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let h = lzop_head(&mut ByteIn::new(Box::new(src.reader(0, src.len()))))?;
+    let n = text(&h.name).replace('\\', "/");
+    let n = n.rsplit('/').next().unwrap_or("").to_string();
+    let mut e = Entry { path: if n.is_empty() { inner_name(&o.name, &[(".tzo", ".tar"), (".lzo", "")]) } else { n }, ..Default::default() };
+    if h.time != 0 {
+        e.mtime = Some(from_unix(h.time as i64, 0));
+    }
+    Ok(Box::new(mk(
+        "lzop",
+        src,
+        e,
+        "LZO",
+        Box::new(|s| {
+            let mut b = ByteIn::new(Box::new(s.reader(0, s.len())));
+            let flags = lzop_head(&mut b)?.flags;
+            Ok(Box::new(Lzop { b, flags, out: io::Cursor::new(vec![]), done: false }))
+        }),
+    )))
 }
 
 /// Unix compress.
@@ -504,6 +722,32 @@ pub fn write(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wri
             w.write_all(&p.blob())?;
             w.write_all(&it.e.size.unwrap_or(!0).to_le_bytes())?;
             lzma_enc::lzma_encode(p, &mut r, w)?;
+        }
+        "zstd" => {
+            use super::sevenz_w::zstd_level;
+            zstd::encode(zstd_level(level, &m)?, o.threads, it.e.size, &mut r, w)?
+        }
+        "brotli" => brotli::encode(level, o.threads, false, &mut r, w)?,
+        "lz4" => lz4::encode(lz4::Kind::Lz4, level, o.threads, &mut r, w)?,
+        "lz5" => lz4::encode(lz4::Kind::Lz5, level, o.threads, &mut r, w)?,
+        "lizard" => lz4::encode(lz4::Kind::Lizard, level, o.threads, &mut r, w)?,
+        "lzip" => {
+            let mut p = lzma_props(level, &m.params)?;
+            if let Some(s) = it.e.size {
+                p = p.reduce(s);
+            }
+            // The format fixes lc3 lp0 pb2 and codes sizes as 2^n - k/16.
+            (p.lc, p.lp, p.pb, p.end_marker) = (3, 0, 2, true);
+            p.dict = p.dict.clamp(4096, 1 << 29).next_power_of_two();
+            let mut c = CrcTee { r: &mut r, h: Default::default(), n: 0 };
+            let mut cw = CountW::new(&mut *w);
+            cw.write_all(b"LZIP\x01")?;
+            cw.write_all(&[p.dict.trailing_zeros() as u8])?;
+            lzma_enc::lzma_encode(p, &mut c, &mut cw)?;
+            let n = cw.n + 20;
+            w.write_all(&c.h.finalize().to_le_bytes())?;
+            w.write_all(&c.n.to_le_bytes())?;
+            w.write_all(&n.to_le_bytes())?;
         }
         _ => return unsup(kind),
     }

@@ -1,7 +1,7 @@
 //! 7z reading.
 use crate::arc::*;
 use crate::arc_basics;
-use crate::codec::{bzip2, deflate, filters::*, lzma_dec::*, ppmd, zstd};
+use crate::codec::{brotli, bzip2, lz4, deflate, filters::*, lzma_dec::*, ppmd, zstd};
 use crate::crypto::*;
 use crate::error::*;
 use crate::io::*;
@@ -31,6 +31,12 @@ pub mod id {
     pub const DEFLATE64: u64 = 0x040109;
     pub const BZIP2: u64 = 0x040202;
     pub const ZSTD: u64 = 0x04f71101;
+    pub const BROTLI: u64 = 0x04f71102;
+    pub const LZ4: u64 = 0x04f71104;
+    pub const LZ5: u64 = 0x04f71105;
+    pub const LIZARD: u64 = 0x04f71106;
+    pub const XCHACHA: u64 = 0x06f10702;
+    pub const XCHACHA_POLY: u64 = 0x06f10703;
     pub const AES: u64 = 0x06f10701;
 }
 
@@ -60,7 +66,7 @@ impl Folder {
         self.main_out().map_or(0, |o| self.unpack[o])
     }
     pub fn encrypted(&self) -> bool {
-        self.coders.iter().any(|c| c.id == id::AES)
+        self.coders.iter().any(|c| matches!(c.id, id::AES | id::XCHACHA | id::XCHACHA_POLY))
     }
     fn first_in(&self, c: usize) -> usize {
         self.coders[..c].iter().map(|x| x.nin).sum()
@@ -99,6 +105,12 @@ impl Folder {
                 id::DEFLATE64 => "Deflate64".into(),
                 id::BZIP2 => "BZip2".into(),
                 id::ZSTD => "ZSTD".into(),
+                id::BROTLI => "BROTLI".into(),
+                id::LZ4 => "LZ4".into(),
+                id::LZ5 => "LZ5".into(),
+                id::LIZARD => "LIZARD".into(),
+                id::XCHACHA => format!("XChaCha20:{}", p.first().map_or(0, |x| x & 0x3f)),
+                id::XCHACHA_POLY => format!("XChaCha20-Poly1305:{}", p.first().map_or(0, |x| x & 0x3f)),
                 id::AES => format!("7zAES:{}", p.first().map_or(0, |x| x & 0x3f)),
                 x => format!("{x:X}"),
             });
@@ -468,6 +480,16 @@ impl Db {
             id::DEFLATE64 => Box::new(deflate::Inflate::new(ByteIn::new(r), true)),
             id::BZIP2 => Box::new(bzip2::Bzip2Decoder::new(ByteIn::new(r), self.opts.threads)),
             id::ZSTD => Box::new(zstd::ZstdDecoder::new(ByteIn::new(r))),
+            id::BROTLI => Box::new(brotli::BrotliDecoder::new(ByteIn::new(r))?),
+            id::LZ4 | id::LZ5 | id::LIZARD => {
+                let k = [lz4::Kind::Lz4, lz4::Kind::Lz5, lz4::Kind::Lizard][(c.id - id::LZ4) as usize];
+                Box::new(lz4::FrameDecoder::new(ByteIn::new(r), k))
+            }
+            id::XCHACHA | id::XCHACHA_POLY => {
+                let x = XChaCha::parse(p, c.id == id::XCHACHA_POLY)?;
+                let k = self.key(&x.key)?;
+                x.reader(r, &k, size)
+            }
             id::DELTA => Box::new(FilterRead::new(r, Filter::Delta(Delta::new(p.first().map_or(1, |x| *x as usize + 1), false)))),
             id::X86 | id::BCJ => bra(r, Branch::X86),
             id::PPC | 0x03030205 => bra(r, Branch::Ppc),

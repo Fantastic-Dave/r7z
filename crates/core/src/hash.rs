@@ -61,10 +61,21 @@ pub enum Hasher {
     Sha512(sha2::Sha512),
     Sha3(sha3::Sha3_256),
     Blake2sp(Box<Blake2sp>),
+    Blake3(Box<blake3::Hasher>),
+    Xxh32(xxhash_rust::xxh32::Xxh32),
+    Xxh3(Box<xxhash_rust::xxh3::Xxh3>, bool),
+    /// Anything behind the common digest interface.
+    Other(Box<dyn sha2::digest::DynDigest + Send>),
 }
-pub const NAMES: [&str; 10] = ["CRC32", "CRC64", "XXH64", "MD5", "SHA1", "SHA256", "SHA384", "SHA512", "SHA3-256", "BLAKE2sp"];
+pub const NAMES: [&str; 31] = [
+    "CRC32", "CRC64", "XXH64", "MD5", "SHA1", "SHA256", "SHA384", "SHA512", "SHA3-256", "BLAKE2sp", "BLAKE3", "XXH32", "XXH3-64", "XXH3-128", "MD2", "MD4", "SHA224", "SHA512-224", "SHA512-256", "SHA3-224", "SHA3-384", "SHA3-512",
+    "RIPEMD160", "SM3", "WHIRLPOOL", "TIGER", "TIGER2", "STREEBOG256", "STREEBOG512", "ED2K", "TTH",
+];
 impl Hasher {
     pub fn new(name: &str) -> Option<Self> {
+        fn o(d: impl sha2::digest::DynDigest + Send + 'static) -> Hasher {
+            Hasher::Other(Box::new(d))
+        }
         Some(match name.to_ascii_uppercase().as_str() {
             "CRC32" => Hasher::Crc32(Default::default()),
             "CRC64" => Hasher::Crc64(Default::default()),
@@ -76,6 +87,27 @@ impl Hasher {
             "SHA512" => Hasher::Sha512(Default::default()),
             "SHA3-256" => Hasher::Sha3(Default::default()),
             "BLAKE2SP" => Hasher::Blake2sp(Default::default()),
+            "BLAKE3" => Hasher::Blake3(Default::default()),
+            "XXH32" => Hasher::Xxh32(xxhash_rust::xxh32::Xxh32::new(0)),
+            "XXH3-64" => Hasher::Xxh3(Default::default(), false),
+            "XXH3-128" => Hasher::Xxh3(Default::default(), true),
+            "MD2" => o(md2::Md2::default()),
+            "MD4" => o(md4::Md4::default()),
+            "SHA224" => o(sha2::Sha224::default()),
+            "SHA512-224" => o(sha2::Sha512_224::default()),
+            "SHA512-256" => o(sha2::Sha512_256::default()),
+            "SHA3-224" => o(sha3::Sha3_224::default()),
+            "SHA3-384" => o(sha3::Sha3_384::default()),
+            "SHA3-512" => o(sha3::Sha3_512::default()),
+            "RIPEMD160" => o(ripemd::Ripemd160::default()),
+            "SM3" => o(sm3::Sm3::default()),
+            "WHIRLPOOL" => o(whirlpool::Whirlpool::default()),
+            "TIGER" => o(tiger::Tiger::default()),
+            "TIGER2" => o(tiger::Tiger2::default()),
+            "STREEBOG256" => o(streebog::Streebog256::default()),
+            "STREEBOG512" => o(streebog::Streebog512::default()),
+            "ED2K" => o(Ed2k::default()),
+            "TTH" => o(Tth::default()),
             _ => return None,
         })
     }
@@ -91,6 +123,12 @@ impl Hasher {
             Hasher::Sha512(h) => h.update(b),
             Hasher::Sha3(h) => h.update(b),
             Hasher::Blake2sp(h) => h.update(b),
+            Hasher::Blake3(h) => {
+                h.update(b);
+            }
+            Hasher::Xxh32(h) => h.update(b),
+            Hasher::Xxh3(h, _) => h.update(b),
+            Hasher::Other(h) => h.update(b),
         }
     }
     /// Digest as bytes in the order 7-Zip sums them (CRCs little endian).
@@ -106,6 +144,11 @@ impl Hasher {
             Hasher::Sha512(h) => h.finalize().to_vec(),
             Hasher::Sha3(h) => h.finalize().to_vec(),
             Hasher::Blake2sp(h) => h.finish().to_vec(),
+            Hasher::Blake3(h) => h.finalize().as_bytes().to_vec(),
+            Hasher::Xxh32(h) => h.digest().to_le_bytes().to_vec(),
+            Hasher::Xxh3(h, false) => h.digest().to_le_bytes().to_vec(),
+            Hasher::Xxh3(h, true) => h.digest128().to_be_bytes().to_vec(),
+            Hasher::Other(h) => h.finalize().to_vec(),
         }
     }
 }
@@ -115,6 +158,134 @@ pub fn show(d: &[u8]) -> String {
         d.iter().rev().map(|b| format!("{b:02X}")).collect()
     } else {
         crate::util::hex(d)
+    }
+}
+
+use sha2::digest::{FixedOutput, HashMarker, Output, OutputSizeUser};
+
+/// eDonkey: MD4 of the MD4s of 9500 KB pieces.
+#[derive(Default, Clone)]
+pub struct Ed2k {
+    cur: md4::Md4,
+    n: usize,
+    all: md4::Md4,
+    pieces: u32,
+}
+const ED2K: usize = 9_728_000;
+impl HashMarker for Ed2k {}
+impl OutputSizeUser for Ed2k {
+    type OutputSize = <md4::Md4 as OutputSizeUser>::OutputSize;
+}
+impl sha2::digest::Update for Ed2k {
+    fn update(&mut self, mut b: &[u8]) {
+        while !b.is_empty() {
+            if self.n == ED2K {
+                Digest::update(&mut self.all, std::mem::take(&mut self.cur).finalize());
+                self.pieces += 1;
+                self.n = 0;
+            }
+            let k = b.len().min(ED2K - self.n);
+            Digest::update(&mut self.cur, &b[..k]);
+            self.n += k;
+            b = &b[k..];
+        }
+    }
+}
+impl FixedOutput for Ed2k {
+    fn finalize_into(mut self, out: &mut Output<Self>) {
+        let last = self.cur.finalize();
+        if self.pieces == 0 {
+            *out = last;
+        } else {
+            Digest::update(&mut self.all, last);
+            *out = self.all.finalize();
+        }
+    }
+}
+impl sha2::digest::Reset for Ed2k {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+impl sha2::digest::FixedOutputReset for Ed2k {
+    fn finalize_into_reset(&mut self, out: &mut Output<Self>) {
+        FixedOutput::finalize_into(std::mem::take(self), out)
+    }
+}
+
+/// Tiger tree hash with 1 KB leaves, as used by file sharing networks.
+#[derive(Default, Clone)]
+pub struct Tth {
+    buf: Vec<u8>,
+    /// Finished subtrees by height, as in a binary counter.
+    up: Vec<Option<[u8; 24]>>,
+    any: bool,
+}
+impl Tth {
+    fn node(a: &[u8], b: &[u8], tag: u8) -> [u8; 24] {
+        let mut h = tiger::Tiger::new();
+        Digest::update(&mut h, [tag]);
+        Digest::update(&mut h, a);
+        Digest::update(&mut h, b);
+        h.finalize().into()
+    }
+    fn leaf(&mut self, b: &[u8]) {
+        self.any = true;
+        let mut x = Self::node(b, &[], 0);
+        for s in self.up.iter_mut() {
+            match s.take() {
+                Some(l) => x = Self::node(&l, &x, 1),
+                None => {
+                    *s = Some(x);
+                    return;
+                }
+            }
+        }
+        self.up.push(Some(x));
+    }
+}
+impl HashMarker for Tth {}
+impl OutputSizeUser for Tth {
+    type OutputSize = <tiger::Tiger as OutputSizeUser>::OutputSize;
+}
+impl sha2::digest::Update for Tth {
+    fn update(&mut self, mut b: &[u8]) {
+        while !b.is_empty() {
+            let k = b.len().min(1024 - self.buf.len());
+            self.buf.extend_from_slice(&b[..k]);
+            b = &b[k..];
+            if self.buf.len() == 1024 {
+                let l = std::mem::take(&mut self.buf);
+                self.leaf(&l);
+            }
+        }
+    }
+}
+impl FixedOutput for Tth {
+    fn finalize_into(mut self, out: &mut Output<Self>) {
+        if !self.buf.is_empty() || !self.any {
+            let l = std::mem::take(&mut self.buf);
+            self.leaf(&l);
+        }
+        // An odd node moves up unchanged.
+        let mut x: Option<[u8; 24]> = None;
+        for l in self.up.iter().flatten() {
+            x = Some(match x {
+                Some(r) => Self::node(l, &r, 1),
+                None => *l,
+            });
+        }
+        out.copy_from_slice(&x.unwrap_or_default());
+    }
+}
+impl sha2::digest::Reset for Tth {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+impl sha2::digest::FixedOutputReset for Tth {
+    fn finalize_into_reset(&mut self, out: &mut Output<Self>) {
+        FixedOutput::finalize_into(std::mem::take(self), out)
     }
 }
 

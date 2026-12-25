@@ -3,7 +3,7 @@
 //! https://github.com/mkrueger/unarc-rs. Formats r7z reads itself (zip, rar,
 //! 7z, arj, lha, cab, tar ...) and the unified interface are left out.
 #![forbid(unsafe_code)]
-#![allow(clippy::all, dead_code, unused_imports)]
+#![allow(clippy::all, dead_code, unused_imports, unused_macros)]
 
 #[macro_use]
 pub(crate) mod macros;

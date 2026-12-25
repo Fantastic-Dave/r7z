@@ -137,7 +137,7 @@ fn info() {
         outln!("  {}  {:<10} {}", if f.write { "C" } else { " " }, f.name, f.exts.join(" "));
     }
     outln!("\nCodecs (E = encoder, D = decoder):");
-    for c in ["ED Copy", "ED LZMA", "ED LZMA2", "ED PPMD", "ED BZip2", "ED Deflate", "ED Deflate64", " D ZSTD", "ED BCJ", "ED BCJ2", "ED Delta", "ED PPC IA64 ARM ARMT SPARC ARM64 RISCV", "ED 7zAES", "ED ZipCrypto", "ED WinZip AES"] {
+    for c in ["ED Copy", "ED LZMA", "ED LZMA2", "ED PPMD", "ED BZip2", "ED Deflate", "ED Deflate64", "ED ZSTD", "ED BROTLI", "ED LZ4", "ED LZ5", "ED LIZARD", "ED BCJ", "ED BCJ2", "ED Delta", "ED PPC IA64 ARM ARMT SPARC ARM64 RISCV", "ED 7zAES", " D XChaCha20", " D XChaCha20-Poly1305", "ED ZipCrypto", "ED WinZip AES"] {
         outln!("  {c}");
     }
     outln!("\nHashers:\n  {}", hash::NAMES.join(" "));
@@ -316,9 +316,9 @@ fn add(a: &Args) -> Result<i32> {
     }
     // foo.tar.gz / foo.tgz from several files: tar them on the way.
     let lname = path.to_string_lossy().to_ascii_lowercase();
-    let tarred = matches!(&*kind, "gzip" | "bzip2" | "xz" | "lzma")
+    let tarred = matches!(&*kind, "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip")
         && (scan.items.len() != 1 || scan.items[0].e.is_dir)
-        && (lname.contains(".tar.") || [".tgz", ".tpz", ".tbz", ".tbz2", ".txz", ".tlz"].iter().any(|e| lname.ends_with(e)));
+        && (lname.contains(".tar.") || [".tgz", ".tpz", ".tbz", ".tbz2", ".txz", ".tlz", ".tzst", ".tbr", ".tlz4", ".tlz5", ".tliz"].iter().any(|e| lname.ends_with(e)));
     let total: u64 = scan.items.iter().filter_map(|i| i.e.size).sum();
     let mut p = CliProgress { bar: Bar::new(a), total, done: 0, warns: vec![], files: 0, strict: a.strict };
     let sources: Vec<PathBuf> = scan.items.iter().filter_map(|i| if let ItemSrc::File(p) = &i.src { Some(p.clone()) } else { None }).collect();

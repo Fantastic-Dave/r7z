@@ -1,7 +1,7 @@
 //! 7z writing and updating.
 use super::sevenz::{id, Coder, Folder, SevenZ, SIG};
 use crate::arc::*;
-use crate::codec::{bzip2::*, deflate::*, filters::*, lzma_enc::*, ppmd};
+use crate::codec::{brotli, bzip2::*, lz4, zstd, deflate::*, filters::*, lzma_enc::*, ppmd};
 use crate::crypto::*;
 use crate::error::*;
 use crate::io::*;
@@ -34,7 +34,7 @@ pub fn lzma_props(level: u32, params: &[(String, String)]) -> Result<LzmaProps> 
             level = num(v)?;
         }
     }
-    let mut p = LzmaProps::level(level);
+    let mut p = LzmaProps::level(level.min(9));
     let mut mc = None;
     for (k, v) in params {
         match k.as_str() {
@@ -69,6 +69,13 @@ pub fn lzma_props(level: u32, params: &[(String, String)]) -> Result<LzmaProps> 
 }
 pub fn param<'a>(m: &'a Method, k: &str) -> Option<&'a str> {
     m.params.iter().find(|p| p.0 == k).map(|p| p.1.as_str())
+}
+/// Levels 1 to 22; `fast=N` gives the negative ones.
+pub fn zstd_level(level: u32, m: &Method) -> Result<i32> {
+    Ok(match param(m, "fast") {
+        Some(v) => -(num(v)?.clamp(1, 1000) as i32),
+        None => level.clamp(1, 22) as i32,
+    })
 }
 fn ppmd_params(level: u32, m: &Method) -> Result<(u32, u32)> {
     let l = level.clamp(1, 9);
@@ -298,6 +305,9 @@ enum Main {
     Ppmd(u32, u32),
     Deflate(DeflateProps),
     Bzip2(u32),
+    Zstd(i32),
+    Brotli(u32),
+    Lz(lz4::Kind, u32),
 }
 impl Chain {
     fn new(o: &WriteOpts) -> Result<Self> {
@@ -335,7 +345,12 @@ impl Chain {
                     }
                     Main::Deflate(p)
                 }
-                "bzip2" => Main::Bzip2(level),
+                "bzip2" => Main::Bzip2(level.min(9)),
+                "zstd" => Main::Zstd(zstd_level(level, m)?),
+                "brotli" => Main::Brotli(level),
+                "lz4" => Main::Lz(lz4::Kind::Lz4, level),
+                "lz5" => Main::Lz(lz4::Kind::Lz5, level),
+                "lizard" => Main::Lz(lz4::Kind::Lizard, level),
                 _ => {
                     // Anything else in the chain must be a filter.
                     let d = m.params.first().map_or(m.name.clone(), |p| format!("{}:{}", m.name, if p.0.is_empty() { &p.1 } else { &p.0 }));
@@ -361,6 +376,8 @@ impl Chain {
             Main::Lzma(p) => p.dict as u64,
             Main::Lzma2(p) => p.props.dict as u64,
             Main::Ppmd(_, m) => *m as u64,
+            Main::Zstd(_) | Main::Brotli(_) => 1 << 23,
+            Main::Lz(..) => 1 << 22,
             _ => 1 << 20,
         }
     }
@@ -496,6 +513,23 @@ impl Chain {
                 Main::Bzip2(l) => {
                     bzip2_encode(Bzip2Props::level(*l), self.threads, src, w)?;
                     (id::BZIP2, vec![])
+                }
+                // The properties only record the library version and level.
+                Main::Zstd(l) => {
+                    zstd::encode(*l, self.threads, None, src, w)?;
+                    (id::ZSTD, vec![1, 5, *l as u8, 0, 0])
+                }
+                Main::Brotli(l) => {
+                    brotli::encode(*l, self.threads, true, src, w)?;
+                    (id::BROTLI, vec![1, 1, *l as u8])
+                }
+                Main::Lz(k, l) => {
+                    lz4::encode(*k, *l, self.threads, src, w)?;
+                    match k {
+                        lz4::Kind::Lz4 => (id::LZ4, vec![1, 10, *l as u8, 0, 0]),
+                        lz4::Kind::Lz5 => (id::LZ5, vec![1, 5, *l as u8, 0, 0]),
+                        lz4::Kind::Lizard => (id::LIZARD, vec![1, 0, *l as u8]),
+                    }
                 }
             };
             c = Some((Coder { id: i, nin: 1, nout: 1, props }, size));

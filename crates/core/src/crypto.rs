@@ -392,3 +392,174 @@ pub fn hmac_sha256(key: &[u8], b: &[u8]) -> [u8; 32] {
 pub fn aes128_ecb(key: &[u8; 16], block: &mut [u8; 16]) {
     aes::Aes128::new(key.into()).encrypt_block(block.into());
 }
+
+// ------------------------------------------------------------ XChaCha20
+
+/// 7-Zip ZS's XChaCha20 coders, with or without a Poly1305 tag over the
+/// packed data. The key comes from the password as for 7zAES.
+pub struct XChaCha {
+    pub key: SevenAes,
+    nonce: [u8; 24],
+    aad: Vec<u8>,
+    tag: Option<[u8; 16]>,
+}
+impl XChaCha {
+    pub fn parse(p: &[u8], tagged: bool) -> Result<Self> {
+        let e = || Error::Data("XChaCha20 properties".into());
+        let (p, tag) = if tagged {
+            let k = p.len().checked_sub(16).ok_or_else(e)?;
+            (&p[..k], Some(p[k..].try_into().map_err(|_| e())?))
+        } else {
+            (p, None)
+        };
+        if p.len() < 2 || p[0] & 0x40 == 0 {
+            return Err(e());
+        }
+        let cycles = (p[0] & 0x3f) as u32;
+        if cycles > 24 && cycles != 0x3f {
+            return unsup("XChaCha20 key strength");
+        }
+        let sl = (p[0] >> 7) as usize + (p[1] >> 4) as usize;
+        let nl = 17 + (p[1] & 15) as usize;
+        if nl > 24 || p.len() != 2 + sl + nl {
+            return Err(e());
+        }
+        let mut nonce = [0; 24];
+        nonce[..nl].copy_from_slice(&p[2 + sl..]);
+        Ok(XChaCha { key: SevenAes { cycles, salt: p[2..2 + sl].to_vec(), iv: [0; 16] }, nonce, aad: p.to_vec(), tag })
+    }
+    pub fn reader(self, r: Rd, key: &[u8; 32], size: u64) -> Rd {
+        use chacha20::cipher::{KeyIvInit, StreamCipher};
+        let mut c = chacha20::XChaCha20::new(key.into(), &self.nonce.into());
+        let mac = self.tag.map(|t| {
+            // The first block keys the authenticator.
+            let mut b = [0; 64];
+            c.apply_keystream(&mut b);
+            (Tagger::new(&b[..32], &self.aad), t)
+        });
+        Box::new(XChaChaReader { r, c, mac, left: size })
+    }
+}
+/// Poly1305 as 7-Zip ZS feeds it: whole blocks of the properties, whole
+/// blocks of the data, then the two incomplete blocks, then the lengths.
+struct Tagger {
+    h: [u32; 5],
+    r: [u32; 4],
+    n: [u32; 4],
+    aad: Vec<u8>,
+    buf: Vec<u8>,
+    len: u64,
+}
+impl Tagger {
+    fn new(key: &[u8], aad: &[u8]) -> Self {
+        let k = |i: usize| le32(key, i * 4);
+        let m = 0x0fff_fffc;
+        let mut t = Tagger { h: [0; 5], r: [k(0) & 0x0fff_ffff, k(1) & m, k(2) & m, k(3) & m], n: [k(4), k(5), k(6), k(7)], aad: aad.to_vec(), buf: vec![], len: 0 };
+        for b in aad.chunks_exact(16) {
+            t.block(b, 1);
+        }
+        t
+    }
+    fn block(&mut self, b: &[u8], high: u32) {
+        let mut h = self.h.map(|x| x as u64);
+        let mut c = 0;
+        for i in 0..4 {
+            c += h[i] + le32(b, i * 4) as u64;
+            h[i] = c & 0xffff_ffff;
+            c >>= 32;
+        }
+        h[4] += c + high as u64;
+        let r = self.r.map(|x| x as u64);
+        // 5/4 of each limb folds the part above 2^130 back in.
+        let s = r.map(|x| x + (x >> 2));
+        let mut d = [
+            h[0] * r[0] + h[1] * s[3] + h[2] * s[2] + h[3] * s[1],
+            h[0] * r[1] + h[1] * r[0] + h[2] * s[3] + h[3] * s[2] + h[4] * s[1],
+            h[0] * r[2] + h[1] * r[1] + h[2] * r[0] + h[3] * s[3] + h[4] * s[2],
+            h[0] * r[3] + h[1] * r[2] + h[2] * r[1] + h[3] * r[0] + h[4] * s[3],
+        ];
+        for i in 1..4 {
+            d[i] += d[i - 1] >> 32;
+        }
+        let top = h[4] * r[0] + (d[3] >> 32);
+        let mut c = (top >> 2) * 5;
+        for i in 0..4 {
+            c += d[i] & 0xffff_ffff;
+            self.h[i] = c as u32;
+            c >>= 32;
+        }
+        self.h[4] = ((top & 3) + c) as u32;
+    }
+    fn update(&mut self, b: &[u8]) {
+        self.len += b.len() as u64;
+        let mut v = std::mem::take(&mut self.buf);
+        v.extend_from_slice(b);
+        let mut it = v.chunks_exact(16);
+        for c in &mut it {
+            self.block(c, 1);
+        }
+        self.buf = it.remainder().to_vec();
+    }
+    fn finish(mut self) -> [u8; 16] {
+        let rest = |v: &[u8]| {
+            let mut b = [0u8; 16];
+            b[..v.len()].copy_from_slice(v);
+            b[v.len()] = 1;
+            b
+        };
+        let (a, d) = (self.aad.chunks_exact(16).remainder().to_vec(), self.buf.clone());
+        for v in [a, d] {
+            if !v.is_empty() {
+                self.block(&rest(&v), 0);
+            }
+        }
+        let mut b = [0; 16];
+        b[..8].copy_from_slice(&(self.aad.len() as u64).to_le_bytes());
+        b[8..].copy_from_slice(&self.len.to_le_bytes());
+        self.block(&b, 1);
+        // Reduce fully, then add the second half of the key.
+        let mut g = [0u32; 4];
+        let mut c = 5u64;
+        for i in 0..4 {
+            c += self.h[i] as u64;
+            g[i] = c as u32;
+            c >>= 32;
+        }
+        let h = if (self.h[4] as u64 + c) >> 2 != 0 { g } else { [self.h[0], self.h[1], self.h[2], self.h[3]] };
+        let mut o = [0; 16];
+        let mut c = 0u64;
+        for i in 0..4 {
+            c += h[i] as u64 + self.n[i] as u64;
+            o[i * 4..i * 4 + 4].copy_from_slice(&(c as u32).to_le_bytes());
+            c >>= 32;
+        }
+        o
+    }
+}
+struct XChaChaReader {
+    r: Rd,
+    c: chacha20::XChaCha20,
+    mac: Option<(Tagger, [u8; 16])>,
+    left: u64,
+}
+impl Read for XChaChaReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        use chacha20::cipher::StreamCipher;
+        let k = (out.len() as u64).min(self.left) as usize;
+        let n = self.r.read(&mut out[..k])?;
+        self.left -= n as u64;
+        if let Some(m) = &mut self.mac {
+            m.0.update(&out[..n]);
+        }
+        self.c.try_apply_keystream(&mut out[..n]).map_err(|_| bad("XChaCha20"))?;
+        if self.left == 0 {
+            if let Some((m, tag)) = self.mac.take() {
+                let t = m.finish();
+                if t.iter().zip(&tag).fold(0, |a, (x, y)| a | (x ^ y)) != 0 && !cfg!(r7z_fuzz) {
+                    return Err(Error::WrongPassword.into());
+                }
+            }
+        }
+        Ok(n)
+    }
+}

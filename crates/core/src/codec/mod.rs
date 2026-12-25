@@ -1,4 +1,5 @@
 pub mod bits;
+pub mod brotli;
 pub mod bzip2;
 pub mod deflate;
 pub mod filters;
@@ -6,6 +7,7 @@ pub mod legacy;
 pub mod lzma2_mt;
 pub mod lzma_dec;
 pub mod lzma_enc;
+pub mod lz4;
 pub mod lzh;
 pub mod msft;
 pub mod par;

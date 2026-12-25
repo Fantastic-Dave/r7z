@@ -175,6 +175,18 @@ pub fn printable(s: &str) -> std::borrow::Cow<'_, str> {
 pub fn same(a: u32, b: u32) -> bool {
     cfg!(r7z_fuzz) || a == b
 }
+pub fn adler32(b: &[u8]) -> u32 {
+    let (mut a, mut c) = (1u32, 0u32);
+    for p in b.chunks(5552) {
+        for &x in p {
+            a += x as u32;
+            c += a;
+        }
+        a %= 65521;
+        c %= 65521;
+    }
+    c << 16 | a
+}
 /// Refuse allocations sized by an archive that this computer cannot hold; a
 /// failed allocation would end the program.
 pub fn check_mem(n: u64) -> crate::error::Result<()> {

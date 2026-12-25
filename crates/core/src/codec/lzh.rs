@@ -482,9 +482,7 @@ pub fn lz4_into(b: &[u8], max: usize, o: &mut Vec<u8>) -> Result<()> {
         if d == 0 || d > o.len() || o.len() + n > lim {
             return Err(e());
         }
-        for _ in 0..n {
-            o.push(o[o.len() - d]);
-        }
+        super::lz4::repeat(o, d, n);
     }
     Ok(())
 }

@@ -274,7 +274,7 @@ impl Args {
         let mut chain: Vec<(u32, Method)> = Vec::new();
         for (k, v) in &self.method {
             match k.as_str() {
-                "x" => o.level = if v == "on" { 9 } else { v.parse::<u32>().ok().filter(|x| *x <= 9).ok_or(Error::Msg(format!("Incorrect level: {v}")))? },
+                "x" => o.level = if v == "on" { 9 } else { v.parse::<u32>().ok().filter(|x| *x <= 49).ok_or(Error::Msg(format!("Incorrect level: {v}")))? },
                 "mt" | "memuse" | "cu" | "cl" | "cp" | "tr" | "ma" => {}
                 "s" => match v.to_ascii_lowercase().as_str() {
                     "on" => o.solid = Some(1 << 62),
@@ -319,6 +319,10 @@ impl Args {
         }
         chain.sort_by_key(|c| c.0);
         o.methods = chain.into_iter().map(|c| c.1).collect();
+        // Only the codecs of the zstd generation have levels above 9.
+        if !matches!(kind, "zstd" | "brotli" | "lz4" | "lz5" | "lizard") && !o.methods.iter().any(|m| matches!(&*m.name.to_ascii_lowercase(), "zstd" | "brotli" | "lz4" | "lz5" | "lizard")) {
+            o.level = o.level.min(9);
+        }
         if !loose.is_empty() {
             let def = match kind {
                 "7z" => "LZMA2",
@@ -326,6 +330,8 @@ impl Args {
                 "bzip2" => "BZip2",
                 "lzma" => "LZMA",
                 "xz" => "LZMA2",
+                "lzip" => "LZMA",
+                "zstd" => "ZSTD",
                 _ => return Err(Error::Msg(format!("Incorrect parameter: {}", loose[0].0))),
             };
             let is_filter = |n: &str| matches!(n.to_ascii_lowercase().as_str(), "bcj" | "bcj2" | "delta" | "arm" | "armt" | "arm64" | "ppc" | "ia64" | "sparc" | "riscv" | "x86");
