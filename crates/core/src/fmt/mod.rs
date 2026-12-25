@@ -261,6 +261,16 @@ pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Resu
             src = Concat::new(v);
         }
         o.name = stem.to_string();
+    } else if let Some(stem) = name.strip_suffix("aa").filter(|s| dir.join(format!("{s}ab")).is_file()) {
+        // Pieces from the Unix `split` command: xaa, xab ... xzz
+        let mut v = vec![src.clone()];
+        for n in 1..26 * 26u32 {
+            let c = |k: u32| (b'a' + k as u8) as char;
+            let Ok(s) = FileSource::open(&dir.join(format!("{stem}{}{}", c(n / 26), c(n % 26)))) else { break };
+            v.push(s);
+        }
+        src = Concat::new(v);
+        o.name = stem.trim_end_matches(['.', '_', '-']).to_string();
     } else if name.to_ascii_lowercase().ends_with(".zip") || name.to_ascii_lowercase().ends_with(".z01") {
         // .z01, .z02 ... with the last part named .zip
         let stem = &name[..name.len() - 4];
