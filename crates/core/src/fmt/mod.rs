@@ -1,4 +1,5 @@
 pub mod cab;
+pub mod disc;
 pub mod disk;
 pub mod fs;
 pub mod iso;
@@ -171,6 +172,18 @@ pub static FORMATS: &[Format] = &[
     f!("UUencode", &["uu", "uue", "xx", "xxe"], false, Some(text::is_uu), text::open_uu),
     f!("yEnc", &["yenc", "ync", "ntx"], false, Some(text::is_yenc), text::open_yenc),
     f!("EROFS", &["erofs"], false, Some(|h| at(h, 1024, &[0xe2, 0xe1, 0xf5, 0xe0])), erofs::open),
+    f!("Cue", &["cue"], false, None, disc::open_cue),
+    f!("Gdi", &["gdi"], false, None, disc::open_gdi),
+    f!("CloneCD", &["ccd"], false, None, disc::open_ccd),
+    f!("Mds", &["mds"], false, Some(|h| at(h, 0, b"MEDIA DESCRIPTOR")), disc::open_mds),
+    f!("Nrg", &["nrg"], false, None, disc::open_nrg),
+    f!("Cdi", &["cdi"], false, None, disc::open_cdi),
+    f!("RawCD", &["bin", "img", "mdf"], false, Some(disc::is_raw), disc::open_raw),
+    f!("Chd", &["chd"], false, Some(|h| at(h, 0, b"MComprHD")), disc::open_chd),
+    f!("Cso", &["cso", "ciso", "zso"], false, Some(|h| at(h, 0, b"CISO") || at(h, 0, b"ZISO")), disc::open_cso),
+    f!("Isz", &["isz"], false, Some(|h| at(h, 0, b"IsZ!")), disc::open_isz),
+    f!("Ecm", &["ecm"], false, Some(|h| at(h, 0, b"ECM\0")), disc::open_ecm),
+    f!("Ewf", &["e01", "s01"], false, Some(|h| at(h, 0, b"EVF\x09\x0d\x0a\xff\0")), disc::open_ewf),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
@@ -265,7 +278,7 @@ impl Archive for Layered {
 fn descend(mut a: Box<dyn Archive>, o: &OpenOpts) -> Box<dyn Archive> {
     let mut outer = String::new();
     for _ in 0..4 {
-        if !matches!(a.kind(), "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "MBR" | "GPT" | "APM" | "Dmg" | "LVM" | "LP" | "AVB") {
+        if !matches!(a.kind(), "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "MBR" | "GPT" | "APM" | "Dmg" | "LVM" | "LP" | "AVB" | "Cue" | "Gdi" | "CloneCD" | "Mds" | "Nrg" | "Cdi" | "RawCD" | "Chd" | "Cso" | "Isz" | "Ewf") {
             break;
         }
         let Some(s) = a.inner().or((a.entries().len() == 1).then_some(0)).and_then(|i| a.source(i)) else { break };
@@ -294,6 +307,9 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
         let t = src.get(src.len() - 512, 512)?;
         if t[448..].starts_with(b"AVBf\0\0\0\x01") {
             c.push(by_name("AVB").unwrap());
+        }
+        if disc::nrg_at(&t[500..]).is_some() {
+            c.push(by_name("Nrg").unwrap());
         }
         for (m, n) in [(&b"koly"[..], "Dmg"), (b"conectix", "VHD")] {
             if t.starts_with(m) || h.starts_with(b"conectix") && n == "VHD" {

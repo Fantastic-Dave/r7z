@@ -449,7 +449,7 @@ impl ZFile {
     }
 }
 /// The first `n` bytes of an LZ4 block, which may hold more.
-fn lz4_part(b: &[u8], n: usize) -> Result<Vec<u8>> {
+pub fn lz4_part(b: &[u8], n: usize) -> Result<Vec<u8>> {
     let mut o = Vec::with_capacity(n);
     let mut i = 0;
     let mut next = || {
