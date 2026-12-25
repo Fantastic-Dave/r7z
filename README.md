@@ -32,7 +32,7 @@ Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLA
 
 ### Tested only with files made for the purpose
 
-No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, PackIt, StuffIt X and the stronger methods of StuffIt, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc.
+No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, vpk, pck, warc. Not tried on any file at all: StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names.
 
 ### Not there
 
