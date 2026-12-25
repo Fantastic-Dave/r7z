@@ -16,3 +16,6 @@ strip = true
 
 [profile.dev]
 opt-level = 1
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(r7z_fuzz)'] }

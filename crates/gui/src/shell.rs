@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 /// Explorer starts one process per selected file. The first becomes the
 /// leader, waits a moment and takes over the names the others leave.
 pub fn collect(verb: &str, files: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
-    if files.len() != 1 {
+    if files.len() != 1 || !cfg!(windows) {
         return Some(files);
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("r7z").join("queue").join(verb.trim_start_matches('-'));

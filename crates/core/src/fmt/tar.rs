@@ -16,6 +16,8 @@ pub struct Tar {
 }
 enum Data {
     None,
+    /// Hard link: the data of this other item, if it is in the archive.
+    Link(Option<usize>),
     Plain(u64, u64),
     Sparse(Vec<(u64, u64, Option<u64>)>, u64),
 }
@@ -120,6 +122,26 @@ impl Pax {
 }
 
 impl Tar {
+    /// Find what hard links stand for, in one pass over all names.
+    fn resolve(&mut self) {
+        if !self.items.iter().any(|e| e.hardlink.is_some()) {
+            return;
+        }
+        let bare = |s: &'_ str| s.trim_start_matches("./").trim_end_matches('/').to_string();
+        let mut names: std::collections::HashMap<String, usize> = Default::default();
+        for i in 0..self.items.len() {
+            let e = &self.items[i];
+            let mut me = i;
+            if let (Some(t), Data::None) = (&e.hardlink, &self.at[i]) {
+                let k = names.get(&bare(t)).copied();
+                self.at[i] = Data::Link(k);
+                me = k.unwrap_or(i);
+            }
+            if !e.is_dir {
+                names.insert(bare(&e.path), me);
+            }
+        }
+    }
     pub fn open(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let h = src.upto(0, 512)?;
         if !checksum_ok(&h) {
@@ -298,6 +320,7 @@ impl Tar {
             }
         }
         t.phys = p.min(src.len());
+        t.resolve();
         Ok(Box::new(t))
     }
 }
@@ -328,17 +351,14 @@ impl Archive for Tar {
     fn stream(&self, i: usize) -> Result<Rd> {
         Ok(match self.source(i) {
             Some(s) => Box::new(Exact { r: s.reader(0, s.len()), left: s.len() }),
+            None if matches!(self.at[i], Data::Link(_)) => return msg("The file this link belongs to is not in the archive"),
             None => Box::new(io::empty()),
         })
     }
     fn source(&self, i: usize) -> Option<Source> {
         match &self.at[i] {
-            Data::None => {
-                // A hard link has the contents of the item it names.
-                let t = self.items[i].hardlink.as_ref()?;
-                let k = self.items[..i].iter().rposition(|e| e.path == t.trim_start_matches("./") || e.path == *t)?;
-                if self.items[k].hardlink.is_some() { None } else { self.source(k) }
-            }
+            Data::Link(Some(k)) if !matches!(self.at[*k], Data::Link(_)) => self.source(*k),
+            Data::None | Data::Link(_) => None,
             Data::Plain(o, n) => Some(section(&self.src, *o, *n)),
             Data::Sparse(m, n) => Some(Extents::new(&self.src, m.clone(), *n)),
         }
@@ -389,7 +409,7 @@ pub fn extract_stream(r: &mut dyn Read, sink: &mut dyn FnMut(usize, &Entry, &mut
         let Some(e) = t.items.first() else { return data("tar header") };
         let e = e.clone();
         match &t.at[0] {
-            Data::None => sink(idx, &e, &mut io::empty())?,
+            Data::None | Data::Link(_) => sink(idx, &e, &mut io::empty())?,
             Data::Plain(_, n) => {
                 let mut x = Exact { r: &mut *r, left: *n };
                 sink(idx, &e, &mut x)?;

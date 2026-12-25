@@ -5,6 +5,7 @@ use crate::codec::{bzip2, deflate, filters::*, lzma_dec::*, ppmd, zstd};
 use crate::crypto::*;
 use crate::error::*;
 use crate::io::*;
+use crate::util::same;
 use std::io::{self, Read};
 use std::sync::Mutex;
 
@@ -133,11 +134,11 @@ impl<'a> Cur<'a> {
         }
         Ok(v)
     }
-    /// A count; each counted thing costs at least a bit of header or implies
-    /// an entry, so absurd values are damage.
+    /// A count; each counted thing takes at least a byte of header, so
+    /// larger values are damage.
     fn count(&mut self) -> Result<usize> {
         let n = self.num()?;
-        if n > (self.0.len() as u64 + 16) * 64 {
+        if n > self.0.len() as u64 + 16 {
             return data("7z header");
         }
         Ok(n as usize)
@@ -506,7 +507,7 @@ impl SevenZ {
         }
         let mut c = [0; 4];
         c.copy_from_slice(&h[8..12]);
-        if crc32fast::hash(&h[12..32]) != u32::from_le_bytes(c) {
+        if !same(crc32fast::hash(&h[12..32]), u32::from_le_bytes(c)) {
             return data("7z start header");
         }
         let (off, size, crc) = (le64(&h, 12), le64(&h, 20), le32(&h, 28));
@@ -521,7 +522,7 @@ impl SevenZ {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
             }
             let mut b = src.get(base + 32 + off, size as usize)?;
-            if crc32fast::hash(&b) != crc {
+            if !same(crc32fast::hash(&b), crc) {
                 return data("7z header checksum");
             }
             loop {
@@ -536,14 +537,14 @@ impl SevenZ {
                         }
                         let f = &db.st.folders[0];
                         enc_head |= f.encrypted();
-                        if f.size() > 1 << 32 {
+                        if f.size() > 1 << 30 {
                             return data("7z header");
                         }
                         let (crc, enc) = (f.crc, f.encrypted());
                         head_size += db.st.pack.iter().sum::<u64>();
                         let mut v = Vec::new();
                         let r = db.folder(0)?.read_to_end(&mut v);
-                        let ok = r.is_ok() && crc.map_or(true, |c| crc32fast::hash(&v) == c);
+                        let ok = r.is_ok() && crc.map_or(true, |c| same(crc32fast::hash(&v), c));
                         if !ok {
                             if enc {
                                 return Err(Error::WrongPassword);
@@ -607,6 +608,7 @@ impl SevenZ {
             return data("7z header");
         }
         let n = c.count()?;
+        crate::util::check_mem(n as u64 * std::mem::size_of::<Entry>() as u64 * 2)?;
         items.resize(n, Entry::default());
         let mut empty = vec![false; n];
         let mut empty_file: Vec<bool> = vec![];

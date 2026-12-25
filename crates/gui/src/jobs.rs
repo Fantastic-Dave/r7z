@@ -2,6 +2,7 @@
 //! shared state.
 use r7z_core::arc::*;
 use r7z_core::extract::{Answer, ExtractUi};
+pub use r7z_core::tmp::TempDir;
 use r7z_core::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
@@ -186,30 +187,5 @@ impl Job {
             })
             .expect("thread");
         Job { title: title.into(), ctl, t0: Instant::now(), quiet, input: String::new(), show_pw: false }
-    }
-}
-
-/// A private temporary directory, removed when dropped.
-pub struct TempDir(pub PathBuf);
-impl TempDir {
-    pub fn new() -> Result<TempDir> {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        for i in 0..100u128 {
-            let d = std::env::temp_dir().join(format!("r7zfm-{}-{:x}", std::process::id(), t.wrapping_add(i * 7919)));
-            #[allow(unused_mut)]
-            let mut b = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-            // Fails if the name exists, so nobody can prepare it for us.
-            if b.create(&d).is_ok() {
-                return Ok(TempDir(d));
-            }
-        }
-        Err(Error::Msg("cannot create a temporary folder".into()))
-    }
-}
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

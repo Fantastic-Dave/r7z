@@ -273,7 +273,7 @@ impl RarArc {
                 self.warn.push("Unexpected end of archive".into());
                 break;
             }
-            if ty != 0x72 && crc32fast::hash(&b[2..size]) as u16 != le16(&b, 0) && !(ty == 0x74 && fl & 8 != 0) {
+            if ty != 0x72 && !same(crc32fast::hash(&b[2..size]) & 0xffff, le16(&b, 0) as u32) && !(ty == 0x74 && fl & 8 != 0) {
                 if first || h.key.is_some() {
                     return Err(enc_err(&h));
                 }
@@ -425,7 +425,7 @@ impl RarArc {
             let total = p + hs;
             let good = hs > 0 && hs <= 1 << 21;
             let b = if good { h.read(&mut cache, total).unwrap_or_default() } else { vec![] };
-            if b.len() < total || !good || crc32fast::hash(&b[4..]) != le32(&b, 0) {
+            if b.len() < total || !good || !same(crc32fast::hash(&b[4..]), le32(&b, 0)) {
                 if h.key.is_some() {
                     return Err(Error::WrongPassword);
                 }

@@ -3,6 +3,7 @@ use crate::codec::{filters::*, lzma_dec::*, lzma_enc::*, par};
 use crate::error::*;
 use crate::hash::Crc64;
 use crate::io::*;
+use crate::util::same;
 use sha2::Digest;
 use std::io::{self, Read, Write};
 
@@ -65,7 +66,7 @@ fn put_varint(o: &mut Vec<u8>, mut v: u64) {
 /// Parsed block header: filters as (id, props), first one innermost to code.
 fn block_header(b: &[u8]) -> Result<(Option<u64>, Option<u64>, Vec<(u64, Vec<u8>)>)> {
     let n = b.len();
-    if crc32fast::hash(&b[..n - 4]) != le32(b, n - 4) || b[1] & 0x3c != 0 {
+    if !same(crc32fast::hash(&b[..n - 4]), le32(b, n - 4)) || b[1] & 0x3c != 0 {
         return data("xz block header");
     }
     let b = &b[..n - 4];
@@ -154,7 +155,7 @@ impl XzReader {
                     inp.pos += 12;
                     break;
                 }
-                if crc32fast::hash(&h[6..8]) != le32(&h, 8) || h[6] != 0 || h[7] > 15 {
+                if !same(crc32fast::hash(&h[6..8]), le32(&h, 8)) || h[6] != 0 || h[7] > 15 {
                     return Err(bad("xz header"));
                 }
                 self.ctype = h[7];
@@ -193,9 +194,9 @@ impl XzReader {
                 }
                 let mut t = [0u8; 16];
                 inp.read_exact(&mut t)?;
-                if le32(&t, 0) != crc32fast::hash(&raw)
+                if !same(le32(&t, 0), crc32fast::hash(&raw))
                     || t[14..] != *b"YZ"
-                    || crc32fast::hash(&t[8..14]) != le32(&t, 4)
+                    || !same(crc32fast::hash(&t[8..14]), le32(&t, 4))
                     || t[13] != self.ctype
                     || (le32(&t, 8) as u64 + 1) * 4 != raw.len() as u64 + 4
                 {
@@ -314,7 +315,7 @@ pub fn read_index(src: &Source) -> Result<XzIndex> {
             end -= 4;
         }
         let f = src.get(end.checked_sub(12).ok_or(Error::Data("xz footer".into()))?, 12)?;
-        if f[10..] != *b"YZ" || crc32fast::hash(&f[4..10]) != le32(&f, 0) {
+        if f[10..] != *b"YZ" || !same(crc32fast::hash(&f[4..10]), le32(&f, 0)) {
             return data("xz footer");
         }
         check = f[9];
@@ -322,7 +323,7 @@ pub fn read_index(src: &Source) -> Result<XzIndex> {
         let istart = (end - 12).checked_sub(isz).ok_or(Error::Data("xz index".into()))?;
         let ix = src.get(istart, isz as usize)?;
         let n = ix.len();
-        if crc32fast::hash(&ix[..n - 4]) != le32(&ix, n - 4) || ix[0] != 0 {
+        if !same(crc32fast::hash(&ix[..n - 4]), le32(&ix, n - 4)) || ix[0] != 0 {
             return data("xz index");
         }
         let mut p = 1;

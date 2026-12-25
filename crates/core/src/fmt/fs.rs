@@ -323,6 +323,9 @@ pub fn open_cram(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if !is_cram(&h) {
         return Err(Error::NotArchive);
     }
+    if h.len() < 76 {
+        return e("CramFS header");
+    }
     let mut a = Ranges::new("CramFS");
     let mut st = vec![(h[64..76].to_vec(), String::new())];
     let mut seen = HashSet::new();

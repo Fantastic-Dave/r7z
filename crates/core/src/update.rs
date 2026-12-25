@@ -225,7 +225,13 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
     let name = t.path.file_name().ok_or(Error::Msg("no archive name".into()))?.to_string_lossy().into_owned();
     let dir = t.work_dir.clone().unwrap_or_else(|| t.path.parent().map(Path::to_path_buf).unwrap_or_default());
     let tmp = dir.join(format!("{name}.tmp{}", std::process::id()));
-    let mut f = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&tmp)?;
+    let mut oo = fs::OpenOptions::new();
+    oo.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    if exists {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut oo, 0o600);
+    }
+    let mut f = oo.open(&tmp)?;
     let r = (|| -> Result<u64> {
         let mut w = std::io::BufWriter::with_capacity(1 << 18, &mut f);
         write(t, items, old.as_deref(), &mut w, prog)?;
@@ -247,6 +253,13 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
     if t.newest_time {
         if let Some(m) = newest {
             let _ = f.set_modified(crate::util::to_system(m));
+        }
+    }
+    #[cfg(unix)]
+    if exists {
+        // A private archive must not become readable by being updated.
+        if let Ok(m) = fs::metadata(&t.path) {
+            let _ = f.set_permissions(m.permissions());
         }
     }
     drop(f);

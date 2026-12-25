@@ -28,6 +28,9 @@ struct Filter {
 /// Sliding window plus the filter stage behind it.
 struct Flow {
     win: Vec<u8>,
+    /// Size `win` may reach, and the place of `pos` in it.
+    dict: usize,
+    at: usize,
     pos: u64,
     written: u64,
     file_start: u64,
@@ -39,16 +42,18 @@ struct Flow {
 }
 impl Flow {
     fn new() -> Self {
-        Flow { win: vec![], pos: 0, written: 0, file_start: 0, filters: VecDeque::new(), cur: vec![], out: vec![], v5: false }
+        Flow { win: vec![], dict: 0, at: 0, pos: 0, written: 0, file_start: 0, filters: VecDeque::new(), cur: vec![], out: vec![], v5: false }
     }
     fn start(&mut self, size: usize, solid: bool) {
-        if !solid || self.win.len() < size {
-            if self.win.len() == size && !solid {
-                self.win.fill(0);
-            } else {
-                self.win = vec![0; size];
-            }
+        if !solid || self.dict < size {
+            // Old contents need no clearing: distances beyond `pos` are
+            // rejected. A buffer larger than the new dictionary must go.
             self.pos = 0;
+            self.at = 0;
+            self.dict = size;
+            if self.win.len() > size {
+                self.win = vec![];
+            }
         }
         self.file_start = self.pos;
         self.written = self.pos;
@@ -56,10 +61,26 @@ impl Flow {
         self.cur.clear();
         self.out.clear();
     }
+    /// The window grows with the data up to the dictionary size, so that a
+    /// tiny archive cannot demand gigabytes. Until it has reached that size
+    /// it never wraps, and growing keeps all positions.
+    fn grow(&mut self) -> io::Result<()> {
+        let need = self.pos + (1 << 18) + (1 << 14);
+        if self.win.len() < self.dict && need > self.win.len() as u64 {
+            let n = need.saturating_add(need / 2).max(1 << 20).min(self.dict as u64);
+            crate::util::check_mem(n)?;
+            self.win.try_reserve_exact(n as usize - self.win.len()).map_err(|_| Error::Msg("Not enough memory".into()))?;
+            self.win.resize(n as usize, 0);
+        }
+        Ok(())
+    }
     #[inline]
     fn put(&mut self, b: u8) {
-        let i = (self.pos % self.win.len() as u64) as usize;
-        self.win[i] = b;
+        self.win[self.at] = b;
+        self.at += 1;
+        if self.at == self.win.len() {
+            self.at = 0;
+        }
         self.pos += 1;
     }
     #[inline]
@@ -68,9 +89,10 @@ impl Flow {
             return false;
         }
         let n = self.win.len();
-        let mut d = (self.pos % n as u64) as usize;
+        let mut d = self.at;
         let mut s = if dist as usize > d { d + n - dist as usize } else { d - dist as usize };
         self.pos += len as u64;
+        self.at = (d + len) % n;
         if d + len <= n && s + len <= n {
             if dist as usize >= len {
                 self.win.copy_within(s..s + len, d);
@@ -409,8 +431,8 @@ impl Rar {
             Ver::V3 => 1 << 22,
             _ => dict.max(1 << 18),
         };
-        if dict > crate::util::physical_memory() {
-            return unsup(format!("RAR dictionary of {} GB (not enough memory)", dict >> 30));
+        if usize::try_from(dict).is_err() {
+            return unsup(format!("RAR dictionary of {} GB", dict >> 30));
         }
         let solid = solid && self.f.pos > 0 && self.ver == ver;
         self.f.start(dict as usize, solid);
@@ -533,6 +555,7 @@ impl Rar {
             return Err(bad("RAR"));
         }
         let end = self.f.file_start + self.size;
+        self.f.grow()?;
         while !self.f.full() {
             if self.f.pos >= end {
                 self.done = true;
@@ -732,6 +755,7 @@ impl Rar {
         if !self.tables {
             return Err(bad("RAR"));
         }
+        self.f.grow()?;
         while !self.f.full() {
             if self.f.pos - self.f.file_start > self.size {
                 self.done = true;
@@ -831,11 +855,16 @@ impl Rar {
         let b = &mut self.b;
         let mut rd = || b.get(8).map(|x| x as u8);
         let mut rc = RcSub { next: &mut rd, range: self.rc.0, code: self.rc.1, low: self.rc.2, bot: 1 << 15 };
-        let r = self.ppm.as_mut().ok_or_else(|| bad("RAR PPMd"))?.decode(&mut rc)?;
+        let r = self.ppm.as_mut().ok_or_else(|| bad("RAR PPMd"))?.decode(&mut rc);
         self.rc = (rc.range, rc.code, rc.low);
-        r.ok_or_else(|| bad("RAR PPMd"))
+        if !matches!(r, Ok(Some(_))) {
+            // The model is unusable after an error, also for later files.
+            self.ppm = None;
+        }
+        r?.ok_or_else(|| bad("RAR PPMd"))
     }
     fn ppm3(&mut self) -> io::Result<()> {
+        self.f.grow()?;
         while !self.f.full() {
             if self.f.pos - self.f.file_start > self.size {
                 self.done = true;
@@ -1049,6 +1078,7 @@ impl Rar {
         Ok(hi << 24 | self.b.get(24)? as u64)
     }
     fn lz5(&mut self) -> io::Result<()> {
+        self.f.grow()?;
         while !self.f.full() {
             if self.f.pos - self.f.file_start >= self.size && self.size != u64::MAX {
                 // Read on to the end of the last block only for the tables.

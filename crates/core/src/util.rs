@@ -163,6 +163,27 @@ pub fn physical_memory() -> u64 {
         }
     }
 }
+/// Text from an archive made safe to print: control characters could drive the
+/// terminal, and direction overrides can disguise an extension.
+pub fn printable(s: &str) -> std::borrow::Cow<'_, str> {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    if s.chars().any(odd) { s.chars().map(|c| if odd(c) { '\u{fffd}' } else { c }).collect::<String>().into() } else { s.into() }
+}
+/// Checksum comparison for headers. Fuzzing builds (`--cfg r7z_fuzz`) accept
+/// anything, so that damage gets past the checksum into the parsers.
+#[inline]
+pub fn same(a: u32, b: u32) -> bool {
+    cfg!(r7z_fuzz) || a == b
+}
+/// Refuse allocations sized by an archive that this computer cannot hold; a
+/// failed allocation would end the program.
+pub fn check_mem(n: u64) -> crate::error::Result<()> {
+    let have = physical_memory();
+    if n > have / 4 * 3 {
+        return crate::error::msg(format!("This archive needs {} MB of memory; the computer has {} MB", n >> 20, have >> 20));
+    }
+    Ok(())
+}
 pub fn cpus() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }

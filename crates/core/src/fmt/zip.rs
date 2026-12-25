@@ -30,6 +30,7 @@ pub struct Zip {
     pub comment: Vec<u8>,
     opts: OpenOpts,
     warn: Vec<String>,
+    overlap: std::collections::HashSet<usize>,
     phys: u64,
 }
 
@@ -133,9 +134,12 @@ impl Zip {
         h.len() >= 4 && matches!(&h[..4], b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08" | b"PK00")
     }
     pub fn open(src: Source, opts: &OpenOpts) -> Result<Box<dyn Archive>> {
-        let mut z = Zip { src: src.clone(), items: vec![], raw: vec![], comment: vec![], opts: opts.clone(), warn: vec![], phys: src.len() };
+        let mut z = Zip { src: src.clone(), items: vec![], raw: vec![], comment: vec![], opts: opts.clone(), warn: vec![], overlap: Default::default(), phys: src.len() };
         match z.central() {
-            Ok(()) => Ok(Box::new(z)),
+            Ok(()) => {
+                z.find_overlaps();
+                Ok(Box::new(z))
+            }
             Err(e) => {
                 // The directory is missing or damaged: walk the local headers.
                 z.items.clear();
@@ -147,6 +151,23 @@ impl Zip {
                 z.warn.push("The central directory is damaged; items were found by scanning".into());
                 Ok(Box::new(z))
             }
+        }
+    }
+    /// Zip bombs reach extreme ratios by letting many items share the same
+    /// packed bytes. Real archives never do that; only the first item of
+    /// such a group can be extracted.
+    fn find_overlaps(&mut self) {
+        let mut v: Vec<(u64, u64, usize)> = self.raw.iter().enumerate().filter(|(_, r)| r.pack > 0).map(|(i, r)| (r.offset, r.offset.saturating_add(30 + r.name.len() as u64).saturating_add(r.pack), i)).collect();
+        v.sort_unstable();
+        let mut end = 0;
+        for (a, b, i) in v {
+            if a < end {
+                self.overlap.insert(i);
+            }
+            end = end.max(b);
+        }
+        if !self.overlap.is_empty() {
+            self.warn.push(format!("{} items share data with others (possible zip bomb) and will not be extracted", self.overlap.len()));
         }
     }
     fn central(&mut self) -> Result<()> {
@@ -352,6 +373,9 @@ impl Archive for Zip {
         if r.method == 0 && r.flags & 1 == 0 { self.packed(i).ok() } else { None }
     }
     fn stream(&self, i: usize) -> Result<Rd> {
+        if self.overlap.contains(&i) {
+            return data("overlaps another item, possible zip bomb");
+        }
         let r = &self.raw[i];
         let at = self.data_at(r)?;
         let mut m = r.method;

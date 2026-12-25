@@ -8,3 +8,6 @@ description = "Self-extracting stub for 7z archives"
 [dependencies]
 r7z-core = { path = "../core" }
 rpassword = "7"
+
+[lints]
+workspace = true

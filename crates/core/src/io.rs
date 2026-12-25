@@ -179,6 +179,10 @@ impl SourceExt for Source {
         if off.checked_add(n as u64).map_or(true, |e| e > self.len()) {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
+        if n > 1 << 26 {
+            // Virtual disks can claim any size.
+            crate::util::check_mem(n as u64)?;
+        }
         let mut v = vec![0; n];
         self.exact(off, &mut v)?;
         Ok(v)
@@ -396,6 +400,9 @@ impl Read for ByteIn {
 /// drains `start..pos`.
 pub struct Win {
     pub buf: Vec<u8>,
+    /// Size the buffer may reach; it starts small and grows with the data,
+    /// so a huge declared dictionary costs nothing by itself.
+    cap: usize,
     pub pos: usize,
     pub start: usize,
     pub limit: usize,
@@ -409,14 +416,21 @@ impl Win {
     pub fn new(size: usize) -> Self {
         // Short matches are copied 16 bytes at a time, which may scribble on
         // the oldest history; the slack keeps that outside the dictionary.
-        let size = size.max(4096) + 32;
-        Win { buf: vec![0; size], pos: 0, start: 0, limit: 0, full: false, rem: 0, dist: 0 }
+        let cap = size.max(4096) + 32;
+        Win { buf: vec![0; cap.min(1 << 20)], cap, pos: 0, start: 0, limit: 0, full: false, rem: 0, dist: 0 }
     }
     /// Start a new fill of at most `want` bytes.
-    pub fn begin(&mut self, want: usize) {
+    pub fn begin(&mut self, want: usize) -> io::Result<()> {
         if self.pos == self.buf.len() {
-            self.pos = 0;
-            self.full = true;
+            if self.pos < self.cap && !self.full {
+                let n = (self.pos + (self.pos / 2).max(1 << 20)).min(self.cap);
+                crate::util::check_mem(n as u64)?;
+                self.buf.try_reserve_exact(n - self.pos).map_err(|_| Error::Msg("Not enough memory".into()))?;
+                self.buf.resize(n, 0);
+            } else {
+                self.pos = 0;
+                self.full = true;
+            }
         }
         self.start = self.pos;
         self.limit = self.buf.len().min(self.pos.saturating_add(want));
@@ -425,6 +439,7 @@ impl Win {
             self.rem = 0;
             self.copy(d, l);
         }
+        Ok(())
     }
     #[inline]
     pub fn has(&self, dist: usize) -> bool {
@@ -527,7 +542,11 @@ macro_rules! lz_read {
                     if self.done && self.win.rem == 0 {
                         return Ok(0);
                     }
-                    self.win.begin(1 << 18);
+                    if let Err(e) = self.win.begin(1 << 18) {
+                        self.done = true;
+                        self.win.rem = 0;
+                        return Err(e);
+                    }
                     if self.done {
                         continue;
                     }

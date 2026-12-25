@@ -13,3 +13,6 @@ path = "src/main.rs"
 r7z-core = { path = "../core" }
 rpassword = "7"
 ctrlc = "3"
+
+[lints]
+workspace = true

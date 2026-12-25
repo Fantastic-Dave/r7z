@@ -77,7 +77,7 @@ fn clean_name(c: &str) -> String {
         }
         let stem = s.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
         let num = |p: &str| stem.strip_prefix(p).map_or(false, |r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit() && r != "0");
-        if matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || num("COM") || num("LPT") {
+        if matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || num("COM") || num("LPT") || ["COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"].contains(&&*stem) {
             s.insert(0, '_');
         }
     }
@@ -88,17 +88,23 @@ fn clean_name(c: &str) -> String {
     s
 }
 /// Does a link at `at` (relative to the root) pointing to `target` stay inside?
+///
+/// `..` is accepted only at the start of the target. Behind a name it could
+/// climb out of wherever that name, possibly another link, really leads:
+/// with `a -> .` the harmless looking `a/..` is the parent of the root.
 pub fn link_inside(at: &Path, target: &str) -> bool {
     let t = target.replace('\\', "/");
-    if t.starts_with('/') || t.as_bytes().get(1) == Some(&b':') {
+    if t.starts_with('/') || t.contains([':', '\0']) && cfg!(windows) || t.as_bytes().get(1) == Some(&b':') {
         return false;
     }
     let mut depth = at.components().count() as i64 - 1;
+    let mut named = false;
     for c in t.split('/') {
         match c {
             "" | "." => {}
+            ".." if named => return false,
             ".." => depth -= 1,
-            _ => depth += 1,
+            _ => named = true,
         }
         if depth < 0 {
             return false;
@@ -113,6 +119,9 @@ pub struct Extractor<'a> {
     made: HashSet<PathBuf>,
     dir_times: Vec<(PathBuf, Entry)>,
     links: Vec<(PathBuf, PathBuf, Entry, String)>,
+    /// Files made (or deliberately kept) in this run; hard links may only
+    /// point to these.
+    ours: HashSet<PathBuf>,
     pub files: u64,
     pub dirs: u64,
     pub bytes: u64,
@@ -123,7 +132,7 @@ pub struct Extractor<'a> {
 impl<'a> Extractor<'a> {
     pub fn new(o: ExtractOpts, ui: &'a mut dyn ExtractUi) -> Self {
         let policy = o.overwrite;
-        Extractor { o, ui, made: HashSet::new(), dir_times: vec![], links: vec![], files: 0, dirs: 0, bytes: 0, errors: 0, policy, buf: vec![0; 1 << 17] }
+        Extractor { o, ui, made: HashSet::new(), dir_times: vec![], links: vec![], ours: HashSet::new(), files: 0, dirs: 0, bytes: 0, errors: 0, policy, buf: vec![0; 1 << 17] }
     }
     fn mkdirs(&mut self, rel: &Path) -> Result<()> {
         if self.made.contains(rel) {
@@ -145,6 +154,14 @@ impl<'a> Extractor<'a> {
         }
         self.made.insert(rel.to_path_buf());
         Ok(())
+    }
+    /// No directory on the way to `rel` is a link.
+    fn real(&self, rel: &Path) -> bool {
+        let mut p = self.o.out.clone();
+        rel.parent().into_iter().flat_map(|d| d.components()).all(|c| {
+            p.push(c);
+            fs::symlink_metadata(long(&p)).map_or(false, |m| m.is_dir())
+        })
     }
     /// Decide what to do about an existing file; None means skip.
     fn settle(&mut self, p: PathBuf, e: &Entry) -> Result<Option<PathBuf>> {
@@ -209,7 +226,16 @@ impl<'a> Extractor<'a> {
             self.mkdirs(parent)?;
         }
         if e.anti {
-            let _ = fs::remove_file(long(&full));
+            // "Delete this file": follows the overwrite policy like any
+            // other change to an existing file.
+            if fs::symlink_metadata(long(&full)).is_ok() {
+                let pol = self.policy;
+                if matches!(pol, Overwrite::Ask | Overwrite::Always) {
+                    if let Some(p) = self.settle(full, e)? {
+                        let _ = fs::remove_file(long(&p));
+                    }
+                }
+            }
             return Ok(());
         }
         if e.is_symlink() && self.o.symlinks {
@@ -227,18 +253,25 @@ impl<'a> Extractor<'a> {
             self.links.push((full, rel.to_path_buf(), e.clone(), t));
             return Ok(());
         }
+        self.ours.insert(rel.to_path_buf());
         let Some(full) = self.settle(full, e)? else { return Ok(()) };
+        let mut linked = false;
         if let Some(h) = &e.hardlink {
             let mut t = clean(h);
             if !self.o.strip.is_empty() {
                 t = clean(h.strip_prefix(&self.o.strip).unwrap_or(h).trim_start_matches('/'));
             }
-            let from = self.o.out.join(if self.o.paths { t } else { PathBuf::from(t.file_name().unwrap_or_default()) });
-            let plain = fs::symlink_metadata(long(&from)).map_or(false, |m| m.is_file());
+            if !self.o.paths {
+                t = PathBuf::from(t.file_name().unwrap_or_default());
+            }
+            let from = self.o.out.join(&t);
+            // Never expose a file that was there before under a new name.
+            let plain = self.ours.contains(&t) && self.real(&t) && fs::symlink_metadata(long(&from)).map_or(false, |m| m.is_file());
             if plain && from != full && (fs::hard_link(long(&from), long(&full)).is_ok() || fs::copy(long(&from), long(&full)).is_ok()) {
                 self.files += 1;
                 return Ok(());
             }
+            linked = true;
         }
         let mut f = fs::OpenOptions::new().write(true).create_new(true).open(long(&full))?;
         let mut n = 0u64;
@@ -260,6 +293,11 @@ impl<'a> Extractor<'a> {
             drop(f);
             let _ = fs::remove_file(long(&full));
             return r;
+        }
+        if linked && n == 0 && r.is_ok() && e.size != Some(0) {
+            drop(f);
+            let _ = fs::remove_file(long(&full));
+            return msg(format!("The file this link belongs to was not extracted: {}", e.hardlink.as_deref().unwrap_or("")));
         }
         meta(&f, &full, e, self.o.mtime);
         drop(f);
@@ -289,7 +327,9 @@ impl<'a> Extractor<'a> {
             #[cfg(unix)]
             if let Some(m) = e.mode {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&p, fs::Permissions::from_mode(m & 0o777 | 0o700));
+                if let Ok(d) = fs::symlink_metadata(&p).map(|d| d.permissions().mode()) {
+                    let _ = fs::set_permissions(&p, fs::Permissions::from_mode(m & allowed(d) | 0o700));
+                }
             }
             if self.o.mtime {
                 set_dir_time(&p, &e);
@@ -363,13 +403,21 @@ fn times(e: &Entry) -> fs::FileTimes {
     }
     t
 }
+/// Permission bits the umask lets through, judged by a file just created.
+#[cfg(unix)]
+fn allowed(made: u32) -> u32 {
+    let rw = made & 0o666;
+    rw | (rw & 0o444) >> 2
+}
 fn meta(f: &fs::File, _p: &Path, e: &Entry, mtime: bool) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if let Some(m) = e.mode {
-            // Set-uid and friends are never restored.
-            let _ = f.set_permissions(fs::Permissions::from_mode(m & 0o777));
+            // Set-uid and friends are never restored, and the user's umask,
+            // visible in the mode of the new file, stays in force.
+            let d = f.metadata().map_or(0o600, |d| d.permissions().mode());
+            let _ = f.set_permissions(fs::Permissions::from_mode(m & allowed(d)));
         } else if e.attrib.unwrap_or(0) & ATTR_READONLY != 0 {
             let _ = f.set_permissions(fs::Permissions::from_mode(0o444));
         }

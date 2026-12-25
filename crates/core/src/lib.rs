@@ -9,6 +9,7 @@ pub mod fmt;
 pub mod hash;
 pub mod io;
 pub mod scan;
+pub mod tmp;
 pub mod update;
 pub mod util;
 pub use error::{Error, Result};

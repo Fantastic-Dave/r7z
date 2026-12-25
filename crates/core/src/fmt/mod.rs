@@ -98,6 +98,12 @@ fn guard(f: impl FnOnce() -> Result<Box<dyn Archive>>) -> Result<Box<dyn Archive
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| data("damaged archive"))
 }
 
+/// `Archive::extract` that survives a decoder bug: the rest of the run is
+/// reported as damaged instead of ending the program.
+pub fn extract(a: &mut dyn Archive, want: &[usize], sink: &mut dyn Sink) -> Result<()> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.extract(want, sink))).unwrap_or_else(|_| data("damaged archive"))
+}
+
 /// Archives glued behind an executable stub.
 fn embedded(src: &Source, h: &[u8], o: &OpenOpts) -> Option<Box<dyn Archive>> {
     if !(h.starts_with(b"MZ") || h.starts_with(b"\x7fELF")) {
@@ -238,6 +244,9 @@ pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Resu
     o.volumes = std::sync::Arc::new(move |n| {
         // Volume names come from the archive; only siblings are allowed.
         let n = n.rsplit(['/', '\\']).next()?;
+        if n.contains([':', '\0']) || n.is_empty() || n.starts_with('.') {
+            return None;
+        }
         FileSource::open(&d2.join(n)).ok()
     });
     let mut src = FileSource::open(p)?;

@@ -52,7 +52,7 @@ pub fn open_nested(a: &SharedArc, pw: &Arc<PwCell>, i: usize, c: &Ctl) -> Result
     Ok(wrap(fmt::open(FileSource::open(&f)?, &o, None)?, name, None, cell, Some(t), c))
 }
 fn read_items(a: &SharedArc, want: &[usize], s: &mut dyn Sink) -> Result<()> {
-    a.lock().unwrap_or_else(|e| e.into_inner()).extract(want, s)
+    r7z_core::fmt::extract(a.lock().unwrap_or_else(|e| e.into_inner()).as_mut(), want, s)
 }
 fn pump(r: &mut dyn Read, w: &mut dyn Write, c: &Ctl) -> Result<u64> {
     let mut b = vec![0; 1 << 17];

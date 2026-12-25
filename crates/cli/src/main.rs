@@ -339,8 +339,8 @@ fn add(a: &Args) -> Result<i32> {
             return Err(Error::Msg(format!("{} already exists; compressed tar archives cannot be updated", path.display())));
         }
         outln!("\nCreating archive: {}\n", path.display());
-        let mut t = std::env::temp_dir();
-        t.push(format!("r7z{}.tar", std::process::id()));
+        let td = r7z_core::tmp::TempDir::new()?;
+        let t = td.0.join("a.tar");
         let r = (|| -> Result<()> {
             let mut f = std::io::BufWriter::new(std::fs::File::create(&t)?);
             fmt::tar::create(scan.items, None, &o, &mut f, &mut p)?;
@@ -355,7 +355,7 @@ fn add(a: &Args) -> Result<i32> {
             let mut w = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?);
             fmt::create(&kind, vec![NewItem { e, src: ItemSrc::File(t.clone()) }], None, &o, &mut w, &mut p)
         })();
-        let _ = std::fs::remove_file(&t);
+        drop(td);
         clear_line();
         if r.is_err() {
             let _ = std::fs::remove_file(&path);
@@ -622,7 +622,7 @@ fn extract(a: &Args) -> Result<i32> {
             let mut buf = vec![0u8; 1 << 17];
             let names = a.hashes.clone();
             let so = a.stdout && !test;
-            r = arc.extract(&want, &mut |_i: usize, e: &Entry, d: Result<&mut dyn Read>| -> Result<()> {
+            r = fmt::extract(arc.as_mut(), &want, &mut |_i: usize, e: &Entry, d: Result<&mut dyn Read>| -> Result<()> {
                 ui.start(&e.path, e);
                 if e.is_dir {
                     n.1 += 1;
@@ -687,7 +687,7 @@ fn extract(a: &Args) -> Result<i32> {
                 strip: String::new(),
             };
             let mut ex = Extractor::new(eo, &mut ui);
-            r = arc.extract(&want, &mut ex).and_then(|_| ex.finish());
+            r = fmt::extract(arc.as_mut(), &want, &mut ex).and_then(|_| ex.finish());
             files += ex.files;
             dirs += ex.dirs;
             size += ex.bytes;

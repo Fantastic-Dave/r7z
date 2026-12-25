@@ -1283,7 +1283,7 @@ impl App {
                 row.col(|ui| {
                     let (q, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::empty());
                     icons::file(ui.painter(), q, r.dir, is_arc(&r.name), dark);
-                    ui.add(Label::new(&*show_name(&r.name)).truncate().sense(Sense::empty()));
+                    ui.add(Label::new(&*r7z_core::util::printable(&r.name)).truncate().sense(Sense::empty()));
                 });
                 let num = |ui: &mut Ui, v: Option<u64>| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add(Label::new(v.map_or(String::new(), group)).sense(Sense::empty())));
@@ -1528,12 +1528,6 @@ fn arc_rows(e: &[Entry], sub: &str) -> Vec<Row> {
         rows.push(Row { name: top.into(), dir: false, size: x.size, packed: x.packed, mtime: x.mtime, method: x.method.clone(), enc: x.encrypted, path: p.clone(), idx: Some(i) });
     }
     rows
-}
-/// Names from archives may hide their real extension behind control or
-/// right-to-left characters; show those plainly.
-fn show_name(n: &str) -> std::borrow::Cow<'_, str> {
-    let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    if n.chars().any(odd) { n.chars().map(|c| if odd(c) { '\u{fffd}' } else { c }).collect::<String>().into() } else { n.into() }
 }
 /// 'file9' before 'file10', ignoring case.
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {

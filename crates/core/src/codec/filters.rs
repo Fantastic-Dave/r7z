@@ -1,7 +1,7 @@
 //! Branch converters, delta, byte swap and BCJ2.
 use crate::error::*;
 use crate::io::*;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Branch {
@@ -339,6 +339,9 @@ impl<R: Read> Read for FilterRead<R> {
             }
             self.buf.copy_within(self.ready..self.end, 0);
             self.end -= self.ready;
+            // Consistent even if the read below fails and we are called again.
+            self.at = 0;
+            self.ready = 0;
             let n = read_full(&mut self.r, &mut self.buf[self.end..])?;
             self.end += n;
             self.at = 0;

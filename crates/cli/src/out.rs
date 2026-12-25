@@ -18,6 +18,8 @@ pub fn setup(a: &Args) {
 }
 fn emit(s: u8, t: &str) {
     clear_line();
+    // Names come from archives; line breaks and tabs are ours.
+    let t: String = t.split_inclusive(['\n', '\t']).map(|l| { let k = l.trim_end_matches(['\n', '\t']); format!("{}{}", r7z_core::util::printable(k), &l[k.len()..]) }).collect();
     // A closed pipe (`| head`) is not an error worth a panic.
     let r = match s {
         1 => writeln!(std::io::stdout().lock(), "{t}"),
@@ -62,7 +64,7 @@ impl Bar {
     }
     pub fn name(&mut self, n: &str) {
         if self.on {
-            self.name = n.to_string();
+            self.name = r7z_core::util::printable(n).into_owned();
         }
     }
     pub fn show(&mut self, done: u64, total: u64) {

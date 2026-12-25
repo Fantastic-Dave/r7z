@@ -4,6 +4,7 @@ use r7z_core::arc::*;
 use r7z_core::extract::*;
 use r7z_core::fmt::sevenz::{SevenZ, SIG};
 use r7z_core::io::*;
+use r7z_core::util::printable;
 use r7z_core::{Error, Result};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -112,7 +113,7 @@ fn run() -> Result<bool> {
     let n = a.entries().iter().filter(|e| !e.is_dir).count();
     if list {
         for e in a.entries() {
-            println!("{:>14}  {}{}", if e.is_dir { String::new() } else { e.size.unwrap_or(0).to_string() }, e.path, if e.is_dir { "/" } else { "" });
+            println!("{:>14}  {}{}", if e.is_dir { String::new() } else { e.size.unwrap_or(0).to_string() }, printable(&e.path), if e.is_dir { "/" } else { "" });
         }
         return Ok(true);
     }
@@ -120,9 +121,9 @@ fn run() -> Result<bool> {
     let all: Vec<usize> = (0..a.entries().len()).collect();
     if test {
         let mut bad = 0;
-        a.extract(&all, &mut |_: usize, e: &Entry, d: Result<&mut dyn io::Read>| {
+        r7z_core::fmt::extract(a.as_mut(), &all, &mut |_: usize, e: &Entry, d: Result<&mut dyn io::Read>| {
             if let Err(x) = d.and_then(|r| Ok(io::copy(r, &mut io::sink())?)) {
-                eprintln!("{}: {x}", e.path);
+                eprintln!("{}: {x}", printable(&e.path));
                 bad += 1;
             }
             Ok(())
@@ -150,11 +151,11 @@ fn run() -> Result<bool> {
     let overwrite = if yes { Overwrite::Always } else { Overwrite::Ask };
     let eo = ExtractOpts { out: out.clone(), paths: true, overwrite, symlinks: true, mtime: true, zone_id: None, strip: String::new() };
     let mut x = Extractor::new(eo, &mut ui);
-    a.extract(&all, &mut x)?;
+    r7z_core::fmt::extract(a.as_mut(), &all, &mut x)?;
     x.finish()?;
     let (f, e) = (x.files, x.errors);
     for m in &ui.errors {
-        eprintln!("\rERROR: {m}");
+        eprintln!("\rERROR: {}", printable(m));
     }
     println!("\r{f} files extracted to {}", out.display());
     Ok(e == 0)

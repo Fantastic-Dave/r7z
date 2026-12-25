@@ -63,6 +63,7 @@ impl<const V8: bool> Model<V8> {
         if !(1 << 11..=0xffffffff - 12 * 3).contains(&mem) || order < 2 || order > 64 {
             return unsup("PPMd properties");
         }
+        crate::util::check_mem(mem as u64)?;
         let mut u2i = [0u8; 128];
         let mut i2u = [0u8; NIDX];
         let mut k = 0;

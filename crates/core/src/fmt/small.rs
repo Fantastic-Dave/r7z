@@ -339,7 +339,7 @@ pub fn open_arj(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             break;
         }
         let b = src.get(p + 4, n + 4)?;
-        if crc32fast::hash(&b[..n]) != le32(&b, n) {
+        if !same(crc32fast::hash(&b[..n]), le32(&b, n)) {
             return data("ARJ header");
         }
         p += 8 + n as u64;
@@ -513,7 +513,7 @@ pub fn open_lzh(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let link = e.symlink.is_some();
         a.items.push(e);
         a.data.push((section(&src, start, pk), k, if link { Chk::None } else { Chk::Crc16(crc) }));
-        p = start.checked_add(pk).ok_or(Error::Data("LZH header".into()))?;
+        p = start.checked_add(pk).filter(|n| *n > p).ok_or(Error::Data("LZH header".into()))?;
     }
     Ok(Box::new(a))
 }

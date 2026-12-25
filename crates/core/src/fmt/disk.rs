@@ -16,6 +16,15 @@ fn image(kind: &'static str, o: &OpenOpts, s: Source, props: Vec<(String, String
     a.props = props;
     a.done()
 }
+/// Another image the archive refers to. Only disk images qualify, so that a
+/// crafted one cannot pull a neighbouring document into its contents.
+fn sibling(o: &OpenOpts, n: &str) -> Option<Source> {
+    let x = n.rsplit_once('.')?.1.to_ascii_lowercase();
+    if !matches!(&*x, "img" | "raw" | "qcow" | "qcow2" | "vhd" | "avhd" | "vmdk" | "vdi") {
+        return None;
+    }
+    (o.volumes)(n)
+}
 fn sniff(s: &Source) -> &'static str {
     let h = s.upto(0, 40 << 10).unwrap_or_default();
     if super::fs::is_ntfs(&h) {
@@ -236,7 +245,7 @@ fn vhd(src: &Source, o: &OpenOpts, depth: u32) -> Result<(Source, &'static str)>
     let mut parent = None;
     if ty == 4 {
         let nm = utf16be(&h[64..576]);
-        let p = (o.volumes)(&nm).filter(|_| depth < 32).ok_or(Error::Msg(format!("Missing parent disk: {nm}")))?;
+        let p = sibling(o, &nm).filter(|_| depth < 32).ok_or(Error::Msg(format!("Missing parent disk: {nm}")))?;
         parent = Some(vhd(&p, o, depth + 1)?.0);
     }
     if parent.is_none() {
@@ -475,7 +484,7 @@ fn qcow(src: &Source, o: &OpenOpts, depth: u32) -> Result<(Source, u32)> {
     let mut parent = None;
     if bk.0 != 0 && bk.1 > 0 {
         let n = text(&src.get(bk.0, bk.1.min(1024))?);
-        let p = (o.volumes)(&n).filter(|_| depth < 32).ok_or(Error::Msg(format!("Missing backing file: {n}")))?;
+        let p = sibling(o, &n).filter(|_| depth < 32).ok_or(Error::Msg(format!("Missing backing file: {n}")))?;
         parent = Some(qcow(&p, o, depth + 1).map(|x| x.0).unwrap_or(p));
     }
     let cs = 1u64 << cb;
@@ -616,7 +625,7 @@ pub fn open_vmdk(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 v.push(Extents::new(&src, vec![], len));
                 continue;
             }
-            let x = if f == o.name { src.clone() } else { (o.volumes)(&f).ok_or(Error::Msg(format!("Missing volume : {f}")))? };
+            let x = if f == o.name { src.clone() } else { sibling(o, &f).ok_or(Error::Msg(format!("Missing volume : {f}")))? };
             v.push(match &*k {
                 "SPARSE" => vmdk_sparse(&x)?,
                 "FLAT" | "VMFS" => section(&x, off * 512, len),
