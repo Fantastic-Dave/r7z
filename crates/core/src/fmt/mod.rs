@@ -6,6 +6,7 @@ pub mod games;
 pub mod inno;
 pub mod ishield;
 pub mod iso;
+pub mod mail;
 pub mod misc;
 pub mod apfs;
 pub mod erofs;
@@ -171,7 +172,7 @@ pub static FORMATS: &[Format] = &[
     f!("InstallShieldZ", &[], false, Some(|h| at(h, 0, &[0x13, 0x5d, 0x65, 0x8c])), ext::open_isz),
     f!("InstallShield", &[], false, None, ext::open_ismsi),
     f!("AutoIt", &[], false, None, ext::open_autoit),
-    f!("Mail", &["eml", "mht", "mhtml", "mbox", "mbx"], false, None, ext::open_mail),
+    f!("Mail", &["eml", "mht", "mhtml", "mbox", "mbx"], false, Some(mail::looks), mail::open),
     f!("Tnef", &["tnef"], false, Some(|h| at(h, 0, &[0x78, 0x9f, 0x3e, 0x22])), ext::open_tnef),
     f!("PDF", &["pdf"], false, Some(|h| at(h, 0, b"%PDF-")), ext::open_pdf),
     f!("OneNote", &["one"], false, Some(|h| at(h, 0, &[0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d])), ext::open_onenote),

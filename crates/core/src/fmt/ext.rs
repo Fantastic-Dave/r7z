@@ -514,7 +514,6 @@ macro_rules! ex {
 ex!(open_isz, "InstallShieldZ", IshieldZ);
 ex!(open_ismsi, "InstallShield", IshieldMsi);
 ex!(open_egg, "Egg", Egg);
-ex!(open_mail, "Mail", Email);
 ex!(open_tnef, "Tnef", Tnef);
 ex!(open_pdf, "PDF", Pdf);
 ex!(open_autoit, "AutoIt", Autoit);

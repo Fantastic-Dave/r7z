@@ -715,6 +715,12 @@ pub fn open_pe(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             }
         }
     }
+    // Newer AutoIt programs keep the script in a resource.
+    if a.items.iter().any(|e| e.path.ends_with("/SCRIPT")) {
+        if let Some(Ok(x)) = super::ext::in_program(&src, o) {
+            return Ok(x);
+        }
+    }
     // The section itself would be in the way of the folder of its contents.
     if a.items.iter().any(|e| e.path.starts_with(".rsrc/")) {
         if let Some(i) = a.items.iter().position(|e| e.path == ".rsrc") {
