@@ -219,20 +219,20 @@ fn step(m: &str, r: Rd, o: &OpenOpts) -> Result<Rd> {
                 return Err(Error::WrongPassword);
             }
             macro_rules! go {
-                ($t:ty) => {
+                ($t:ty, $f:ty) => {
                     Box::new(Hush { r, c: {
                         let c = KeyInit::new_from_slice(&k[..ks]).map_err(|_| dat("encryption settings"))?;
-                        <$t>::inner_iv_slice_init(c, &iv).map_err(|_| dat("encryption settings"))?
+                        cipher_::StreamCipherCoreWrapper::from_core(ctr::CtrCore::<$t, $f>::inner_iv_slice_init(c, &iv).map_err(|_| dat("encryption settings"))?)
                     } })
                 };
             }
             match (name, ks) {
-                ("aes", 16) => go!(ctr::Ctr128LE<aes::Aes128>),
-                ("aes", 24) => go!(ctr::Ctr128LE<aes::Aes192>),
-                ("aes", 32) => go!(ctr::Ctr128LE<aes::Aes256>),
-                ("twofish", _) => go!(ctr::Ctr128LE<twofish::Twofish>),
-                ("serpent", _) => go!(ctr::Ctr128LE<serpent::Serpent>),
-                ("blowfish", _) => go!(ctr::Ctr64LE<blowfish::Blowfish>),
+                ("aes", 16) => go!(aes::Aes128, ctr::flavors::Ctr128LE),
+                ("aes", 24) => go!(aes::Aes192, ctr::flavors::Ctr128LE),
+                ("aes", 32) => go!(aes::Aes256, ctr::flavors::Ctr128LE),
+                ("twofish", _) => go!(twofish::Twofish, ctr::flavors::Ctr128LE),
+                ("serpent", _) => go!(serpent::Serpent, ctr::flavors::Ctr128LE),
+                ("blowfish", _) => go!(blowfish::Blowfish, ctr::flavors::Ctr64LE),
                 _ => return Err(dat("encryption settings")),
             }
         }
