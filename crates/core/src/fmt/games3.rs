@@ -1241,7 +1241,7 @@ pub fn open_dcx(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let size = be32(&h, if old { 0x24 } else { 0x1c }) as u64;
-    if size > s.len().saturating_mul(100_000) {
+    if size > s.len().saturating_mul(1100).max(64 << 20) {
         return Err(dat("DCX size"));
     }
     let n = super::single::inner_name(o.name.rsplit(['/', '\\']).next().unwrap_or(""), &[(".dcx", "")]);

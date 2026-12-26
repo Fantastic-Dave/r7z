@@ -958,7 +958,9 @@ fn objects(o: &mut Out, s: &Source, news: Vec<(usize, &File)>, add: &mut dyn FnM
             if t.big {
                 b.reverse();
             }
-            head[p..p + b.len()].copy_from_slice(&b);
+            if let Some(h) = head.get_mut(p..p.saturating_add(b.len())) {
+                h.copy_from_slice(&b);
+            }
         };
         if t.v >= 22 {
             put(p, &at.to_le_bytes());

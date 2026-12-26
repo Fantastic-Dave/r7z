@@ -166,6 +166,10 @@ pub fn rep(mut r: ByteIn) -> Rd {
             let lit = d.get(p..p.checked_add(l).ok_or_else(e)?).ok_or_else(e)?;
             p += l;
             w.put(lit, o);
+            // A chunk is never longer than the window.
+            if o.len() > w.size.max(1 << 23) * 2 {
+                return Err(e());
+            }
             if i < n {
                 w.copy(num(1, i), num(0, i), o)?;
             }
@@ -219,7 +223,7 @@ impl Window {
         if dist == 0 || dist > self.b.len() {
             return Err(dat("distance"));
         }
-        if n > self.size.max(1 << 26) * 2 {
+        if n > self.size.max(1 << 20) * 2 {
             return Err(dat("length"));
         }
         while n > 0 {

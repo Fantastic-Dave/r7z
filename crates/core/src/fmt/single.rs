@@ -232,6 +232,9 @@ pub fn open_bz3(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let bs = le32(&h, 5) as u64;
+    if cfg!(r7z_fuzz) && bs > 32 << 20 {
+        return Err(Error::NotArchive); // its memory would be meant
+    }
     let e = Entry { path: inner_name(&o.name, &[(".tbz3", ".tar"), (".bz3", "")]), ..Default::default() };
     Ok(Box::new(mk("bzip3", src, e, "BZip3", Box::new(move |s| {
         check_mem(bs * 6)?;
