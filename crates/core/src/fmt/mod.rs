@@ -6,6 +6,7 @@ pub mod games;
 pub mod write;
 pub mod games3;
 pub mod locked;
+pub mod linuxfs;
 pub mod par2;
 pub mod freearc;
 pub mod disc2;
@@ -138,6 +139,8 @@ pub static FORMATS: &[Format] = &[
     f!("littlefs", &["lfs", "littlefs"], false, Some(fsx::is_lfs), fsx::open_lfs),
     f!("ZealFS", &["zealfs"], false, None, fsx::open_zeal),
     f!("ZFS", &["zfs", "zpool"], false, Some(fsx::is_zfs), fsx::open_zfs),
+    f!("Btrfs", &["btrfs"], false, Some(linuxfs::is_btrfs), linuxfs::open_btrfs),
+    f!("XFS", &["xfs"], false, Some(linuxfs::is_xfs), linuxfs::open_xfs),
     f!("LVM", &["lvm"], false, Some(extra::is_lvm), extra::open_lvm),
     f!("LP", &["lpimg"], false, Some(|h| at(h, 4096, b"gDla\x34\0\0\0")), extra::open_lp),
     f!("AVB", &["avb"], false, None, extra::open_avb),

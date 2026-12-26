@@ -82,7 +82,7 @@ pub const TYPES: &[(&str, &[(&str, &str)])] = &[
     (
         "Disks",
         &[
-            ("wim", "Windows image"), ("esd", "Windows image"), ("swm", "Split Windows image"), ("vhd", "Virtual disk"), ("vhdx", "Virtual disk"), ("vmdk", "VMware disk"), ("vdi", "VirtualBox disk"), ("qcow2", "QEMU disk"), ("dmg", "Mac disk image"), ("img", "Disk image"), ("squashfs", "SquashFS image"),
+            ("wim", "Windows image"), ("esd", "Windows image"), ("swm", "Split Windows image"), ("vhd", "Virtual disk"), ("vhdx", "Virtual disk"), ("vmdk", "VMware disk"), ("vdi", "VirtualBox disk"), ("qcow2", "QEMU disk"), ("dmg", "Mac disk image"), ("img", "Disk image"), ("squashfs", "SquashFS image"), ("btrfs", "Btrfs image"), ("xfs", "XFS image"),
             ("e01", "EnCase image"), ("ima", "Floppy image"), ("imd", "Floppy image"), ("d88", "Floppy image"), ("adf", "Amiga disk"), ("hdf", "Amiga disk"), ("dms", "Amiga disk"), ("luks", "Encrypted disk"),
         ],
     ),

@@ -37,6 +37,10 @@ pub fn sniff(s: &Source) -> &'static str {
         "hfs"
     } else if super::fs::is_squash(&h) {
         "squashfs"
+    } else if super::linuxfs::is_xfs(&h) {
+        "xfs"
+    } else if s.upto(0x10040, 8).is_ok_and(|b| b == b"_BHRfS_M") {
+        "btrfs"
     } else {
         "img"
     }
@@ -416,13 +420,28 @@ impl Archive for Warned {
         self
     }
 }
-fn crc32c(b: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &x in b {
-        c ^= x as u32;
-        for _ in 0..8 {
-            c = c >> 1 ^ (0x82f63b78 & 0u32.wrapping_sub(c & 1));
+pub(super) fn crc32c(b: &[u8]) -> u32 {
+    static T: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
+    let t = T.get_or_init(|| {
+        let mut t = [[0u32; 256]; 8];
+        for i in 0..256 {
+            t[0][i] = (0..8).fold(i as u32, |c, _| c >> 1 ^ (0x82f63b78 & 0u32.wrapping_sub(c & 1)));
         }
+        for k in 1..8 {
+            for i in 0..256 {
+                t[k][i] = t[k - 1][i] >> 8 ^ t[0][(t[k - 1][i] & 255) as usize];
+            }
+        }
+        t
+    });
+    let mut c = !0u32;
+    let mut w = b.chunks_exact(8);
+    for x in &mut w {
+        let (l, h) = (le32(x, 0) ^ c, le32(x, 4));
+        c = (0..4).fold(0, |a, k| a ^ t[7 - k][(l >> (8 * k) & 255) as usize] ^ t[3 - k][(h >> (8 * k) & 255) as usize]);
+    }
+    for &x in w.remainder() {
+        c = c >> 8 ^ t[0][((c ^ x as u32) & 255) as usize];
     }
     !c
 }

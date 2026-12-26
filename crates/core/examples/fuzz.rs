@@ -68,16 +68,20 @@ fn mutate(r: &mut Rng, d: &mut Vec<u8>) {
     if d.is_empty() {
         return;
     }
+    // Disks are mostly empty: change what is not, and keep the rest in place.
+    let disk = d.len() >= 8 << 20;
     for _ in 0..1 + r.below(6) {
         let n = d.len();
+        let used = (0..if disk { 5000 } else { 0 }).map(|_| r.below(n)).find(|p| d[*p] != 0);
         let at = match r.below(6) {
+            1..6 if disk => used.unwrap_or(0),
             0 | 1 => r.below(n.min(512)),
             2 => n - 1 - r.below(n.min(512)),
             3 => 512 * r.below(n / 512 + 1),
             _ => r.below(n),
         }
         .min(n - 1);
-        match r.below(10) {
+        match r.below(if disk { 7 } else { 10 }) {
             0 | 1 => d[at] ^= 1 << r.below(8),
             2 => d[at] = r.next() as u8,
             3 => d[at] = [0, 1, 0x7f, 0x80, 0xff][r.below(5)],
