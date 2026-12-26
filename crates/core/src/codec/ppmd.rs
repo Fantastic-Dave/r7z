@@ -1654,7 +1654,12 @@ impl Ppmd8Decoder {
         if restore > 1 {
             return unsup("PPMd restore method");
         }
-        Ok(Ppmd8Decoder { model: Model::new(mem << 20, order, restore)?, win: Win::new(1 << 16), inp, left: size, rc: None, done: false, err: None })
+        let mut d = Self::raw(inp, mem << 20, order, restore)?;
+        d.left = size;
+        Ok(d)
+    }
+    pub fn raw(inp: ByteIn, mem: u32, order: u32, restore: u32) -> Result<Self> {
+        Ok(Ppmd8Decoder { model: Model::new(mem, order, restore)?, win: Win::new(1 << 16), inp, left: None, rc: None, done: false, err: None })
     }
     fn fill(&mut self) -> io::Result<()> {
         let inp = &mut self.inp;

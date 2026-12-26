@@ -3,6 +3,7 @@ pub mod brotli;
 pub mod bzip2;
 pub mod deflate;
 pub mod filters;
+pub mod freearc;
 pub mod legacy;
 pub mod lzma2_mt;
 pub mod lzma_dec;
