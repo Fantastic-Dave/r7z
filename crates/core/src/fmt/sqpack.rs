@@ -103,6 +103,10 @@ fn texture(s: &Source, h: &[u8], from: u64, n: usize, size: u64) -> Result<Vec<u
     let t = h.get(24..24 + n.min(1 << 16) * 20).ok_or_else(e)?;
     let subs = &h[24 + t.len()..];
     let mut o: Vec<u8> = vec![];
+    // Each block has at most 16000 bytes, so a wrong size is seen at once.
+    if size > (subs.len() as u64 / 2 + 1) * 16000 + (1 << 20) {
+        return Err(e());
+    }
     let first = t.get(..4).map_or(0, |t| le32(t, 0) as usize);
     let mut faces = 1;
     let mut starts = vec![];
