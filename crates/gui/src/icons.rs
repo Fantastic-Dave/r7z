@@ -1,83 +1,294 @@
-//! Toolbar pictures drawn as shapes, so they stay sharp at any scale.
+//! Pictures drawn as shapes, so they stay sharp at any scale.
+use crate::look::Pal;
 use eframe::egui::*;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ic {
     Add,
     Extract,
     Test,
     Copy,
-    Move,
+    Cut,
+    Paste,
+    CopyTo,
+    MoveTo,
+    Rename,
     Delete,
     Info,
+    Back,
+    Forward,
     Up,
+    Refresh,
+    Search,
+    New,
+    Sort,
+    View,
+    Grid,
+    List,
+    More,
+    Pane,
+    Home,
+    Desktop,
+    Download,
+    Document,
+    Picture,
+    Music,
+    Video,
+    Drive,
+    Folder,
+    Archive,
+    Close,
+    Plus,
+    Down,
+    Right,
+    Min,
+    Max,
+    Restore,
+    Check,
+    Dot,
+    Hash,
+    Gauge,
+    Tab,
 }
-pub fn paint(p: &Painter, r: Rect, i: Ic, on: bool, dark: bool) {
-    let s = r.width() / 24.0;
+/// Thin lines on a grid of 20, one part of some in the accent colour.
+pub fn line(p: &Painter, r: Rect, i: Ic, pal: &Pal, on: bool) {
+    let s = r.width() / 20.0;
     let at = |x: f32, y: f32| r.min + vec2(x * s, y * s);
-    let a = |c: Color32| if on { c } else { c.gamma_multiply(0.35) };
-    let ink = a(if dark { Color32::from_gray(205) } else { Color32::from_gray(75) });
-    let st = |c| Stroke::new(1.9 * s, c);
-    let line = |v: &[(f32, f32)], c| {
-        p.add(Shape::line(v.iter().map(|q| at(q.0, q.1)).collect(), st(c)));
+    let ink = if on { pal.ink } else { pal.off };
+    let hot = if on { pal.accent } else { pal.off };
+    let w = 1.15_f32.max(1.3 * s);
+    let l = |v: &[(f32, f32)], c: Color32| {
+        p.add(Shape::line(v.iter().map(|q| at(q.0, q.1)).collect(), Stroke::new(w, c)));
     };
-    let (green, blue, red, amber) = if dark {
-        (a(Color32::from_rgb(110, 200, 120)), a(Color32::from_rgb(110, 170, 245)), a(Color32::from_rgb(240, 115, 105)), a(Color32::from_rgb(235, 185, 90)))
-    } else {
-        (a(Color32::from_rgb(35, 135, 60)), a(Color32::from_rgb(30, 100, 200)), a(Color32::from_rgb(200, 50, 45)), a(Color32::from_rgb(180, 120, 10)))
+    let b = |x0: f32, y0: f32, x1: f32, y1: f32, rad: f32, c: Color32| {
+        p.rect_stroke(Rect::from_min_max(at(x0, y0), at(x1, y1)), rad * s, Stroke::new(w, c), StrokeKind::Middle);
+    };
+    let o = |x: f32, y: f32, q: f32, c: Color32| {
+        p.circle_stroke(at(x, y), q * s, Stroke::new(w, c));
+    };
+    // Part of a circle, in degrees from three o'clock, clockwise.
+    let arc = |x: f32, y: f32, q: f32, a: f32, e: f32, c: Color32| {
+        p.add(Shape::line((0..=24).map(|k| { let t = (a + (e - a) * k as f32 / 24.0).to_radians(); at(x + q * t.cos(), y + q * t.sin()) }).collect(), Stroke::new(w, c)));
     };
     match i {
         Ic::Add => {
-            line(&[(12.0, 4.0), (12.0, 20.0)], green);
-            line(&[(4.0, 12.0), (20.0, 12.0)], green);
+            b(3.0, 3.0, 17.0, 7.5, 1.5, ink);
+            l(&[(4.2, 7.5), (4.2, 15.5), (5.5, 17.0), (9.0, 17.0)], ink);
+            l(&[(15.8, 7.5), (15.8, 9.0)], ink);
+            l(&[(8.0, 10.5), (10.5, 10.5)], ink);
+            l(&[(14.5, 11.0), (14.5, 18.0)], hot);
+            l(&[(11.0, 14.5), (18.0, 14.5)], hot);
         }
         Ic::Extract => {
-            line(&[(4.0, 13.0), (4.0, 20.0), (20.0, 20.0), (20.0, 13.0)], ink);
-            line(&[(12.0, 15.0), (12.0, 3.5)], blue);
-            line(&[(7.5, 8.0), (12.0, 3.5), (16.5, 8.0)], blue);
+            b(3.0, 3.0, 17.0, 7.5, 1.5, ink);
+            l(&[(4.2, 7.5), (4.2, 15.5), (5.5, 17.0), (8.5, 17.0)], ink);
+            l(&[(15.8, 7.5), (15.8, 8.5)], ink);
+            l(&[(8.0, 10.5), (10.0, 10.5)], ink);
+            l(&[(14.0, 18.0), (14.0, 11.0)], hot);
+            l(&[(10.8, 14.0), (14.0, 10.8), (17.2, 14.0)], hot);
         }
-        Ic::Test => line(&[(4.0, 13.0), (9.5, 18.5), (20.0, 6.0)], green),
+        Ic::Test => {
+            l(&[(10.0, 2.5), (16.5, 4.8), (16.5, 9.5), (15.2, 13.6), (10.0, 17.5), (4.8, 13.6), (3.5, 9.5), (3.5, 4.8), (10.0, 2.5)], ink);
+            l(&[(7.0, 10.0), (9.2, 12.2), (13.2, 7.8)], hot);
+        }
         Ic::Copy => {
-            line(&[(8.0, 16.0), (4.0, 16.0), (4.0, 3.5), (15.0, 3.5), (15.0, 7.0)], ink);
-            line(&[(9.0, 8.0), (20.0, 8.0), (20.0, 20.5), (9.0, 20.5), (9.0, 8.0)], blue);
+            b(7.0, 3.0, 16.0, 14.0, 2.0, hot);
+            l(&[(4.0, 6.0), (4.0, 15.0), (6.0, 17.0), (13.0, 17.0)], ink);
         }
-        Ic::Move => {
-            line(&[(3.5, 12.0), (20.0, 12.0)], blue);
-            line(&[(14.0, 6.0), (20.0, 12.0), (14.0, 18.0)], blue);
+        Ic::Cut => {
+            o(6.0, 15.0, 2.4, hot);
+            o(14.0, 15.0, 2.4, hot);
+            l(&[(7.2, 12.9), (13.8, 2.5)], ink);
+            l(&[(12.8, 12.9), (6.2, 2.5)], ink);
+        }
+        Ic::Paste => {
+            l(&[(7.0, 4.0), (4.5, 4.0), (4.0, 4.5), (4.0, 16.5), (4.5, 17.0), (8.0, 17.0)], ink);
+            l(&[(13.0, 4.0), (15.5, 4.0), (16.0, 4.5), (16.0, 6.5)], ink);
+            b(7.0, 2.6, 13.0, 5.4, 1.2, ink);
+            b(10.0, 8.5, 17.0, 17.5, 1.5, hot);
+        }
+        Ic::CopyTo | Ic::MoveTo => {
+            folder(&l, ink);
+            l(&[(8.0, 11.5), (13.5, 11.5)], hot);
+            l(&[(11.3, 9.0), (13.8, 11.5), (11.3, 14.0)], hot);
+        }
+        Ic::Rename => {
+            l(&[(9.0, 5.0), (4.0, 5.0), (2.8, 6.2), (2.8, 13.8), (4.0, 15.0), (9.0, 15.0)], ink);
+            l(&[(15.0, 5.0), (16.0, 5.0), (17.2, 6.2), (17.2, 13.8), (16.0, 15.0), (15.0, 15.0)], ink);
+            l(&[(12.0, 2.5), (12.0, 17.5)], hot);
+            l(&[(10.3, 2.5), (13.7, 2.5)], hot);
+            l(&[(10.3, 17.5), (13.7, 17.5)], hot);
+            l(&[(5.2, 12.2), (7.2, 7.5), (9.2, 12.2)], ink);
         }
         Ic::Delete => {
-            line(&[(5.0, 5.0), (19.0, 19.0)], red);
-            line(&[(19.0, 5.0), (5.0, 19.0)], red);
+            l(&[(3.0, 5.0), (17.0, 5.0)], ink);
+            l(&[(7.8, 5.0), (7.8, 3.8), (8.8, 2.8), (11.2, 2.8), (12.2, 3.8), (12.2, 5.0)], ink);
+            l(&[(4.6, 5.0), (5.6, 16.0), (6.8, 17.2), (13.2, 17.2), (14.4, 16.0), (15.4, 5.0)], ink);
+            l(&[(8.4, 8.5), (8.4, 13.5)], ink);
+            l(&[(11.6, 8.5), (11.6, 13.5)], ink);
         }
         Ic::Info => {
-            p.circle_stroke(at(12.0, 12.0), 8.6 * s, st(amber));
-            line(&[(12.0, 11.0), (12.0, 16.5)], amber);
-            p.circle_filled(at(12.0, 7.8), 1.3 * s, amber);
+            o(10.0, 10.0, 7.2, ink);
+            l(&[(10.0, 9.0), (10.0, 13.8)], ink);
+            p.circle_filled(at(10.0, 6.5), 1.0 * s, ink);
         }
-        Ic::Up => {
-            line(&[(12.0, 20.0), (12.0, 4.5)], ink);
-            line(&[(6.0, 10.5), (12.0, 4.5), (18.0, 10.5)], ink);
+        Ic::Back | Ic::Forward | Ic::Up => {
+            let t = |x: f32, y: f32| match i {
+                Ic::Back => (x, y),
+                Ic::Forward => (20.0 - x, y),
+                _ => (y, x),
+            };
+            l(&[t(3.0, 10.0), t(17.0, 10.0)], ink);
+            l(&[t(9.0, 4.0), t(3.0, 10.0), t(9.0, 16.0)], ink);
+        }
+        Ic::Refresh => {
+            arc(10.0, 10.0, 6.6, -10.0, 295.0, ink);
+            l(&[(16.6, 4.2), (16.6, 8.6), (12.2, 8.6)], ink);
+        }
+        Ic::Search => {
+            o(8.5, 8.5, 5.3, ink);
+            l(&[(12.4, 12.4), (17.2, 17.2)], ink);
+        }
+        Ic::New => {
+            o(10.0, 10.0, 7.2, ink);
+            l(&[(10.0, 6.5), (10.0, 13.5)], hot);
+            l(&[(6.5, 10.0), (13.5, 10.0)], hot);
+        }
+        Ic::Sort => {
+            l(&[(6.0, 3.5), (6.0, 16.5)], hot);
+            l(&[(3.0, 6.5), (6.0, 3.5), (9.0, 6.5)], hot);
+            l(&[(14.0, 3.5), (14.0, 16.5)], ink);
+            l(&[(11.0, 13.5), (14.0, 16.5), (17.0, 13.5)], ink);
+        }
+        Ic::View | Ic::List => {
+            for y in [5.0, 10.0, 15.0] {
+                l(&[(3.0, y), (4.6, y)], if i == Ic::View { hot } else { ink });
+                l(&[(7.5, y), (17.0, y)], ink);
+            }
+        }
+        Ic::Grid => {
+            for (x, y) in [(3.0, 3.0), (11.5, 3.0), (3.0, 11.5), (11.5, 11.5)] {
+                b(x, y, x + 5.5, y + 5.5, 1.0, ink);
+            }
+        }
+        Ic::More => {
+            for x in [4.5, 10.0, 15.5] {
+                p.circle_filled(at(x, 10.0), 1.35 * s, ink);
+            }
+        }
+        Ic::Pane => {
+            b(2.5, 4.0, 17.5, 16.0, 2.0, ink);
+            l(&[(11.8, 4.0), (11.8, 16.0)], hot);
+            l(&[(13.8, 8.0), (15.6, 8.0)], hot);
+            l(&[(13.8, 11.0), (15.6, 11.0)], hot);
+        }
+        Ic::Home => {
+            l(&[(3.0, 9.0), (10.0, 3.0), (17.0, 9.0)], ink);
+            l(&[(4.5, 8.0), (4.5, 16.8), (8.0, 16.8), (8.0, 11.8), (12.0, 11.8), (12.0, 16.8), (15.5, 16.8), (15.5, 8.0)], ink);
+        }
+        Ic::Desktop => {
+            b(2.5, 3.5, 17.5, 13.5, 1.5, ink);
+            l(&[(10.0, 13.5), (10.0, 17.0)], ink);
+            l(&[(6.5, 17.0), (13.5, 17.0)], ink);
+        }
+        Ic::Download => {
+            l(&[(10.0, 3.0), (10.0, 13.5)], ink);
+            l(&[(5.5, 9.2), (10.0, 13.7), (14.5, 9.2)], ink);
+            l(&[(4.0, 17.0), (16.0, 17.0)], ink);
+        }
+        Ic::Document => {
+            page(&l, ink);
+            l(&[(7.0, 10.5), (13.0, 10.5)], ink);
+            l(&[(7.0, 13.5), (13.0, 13.5)], ink);
+        }
+        Ic::Picture => {
+            b(3.0, 3.0, 17.0, 17.0, 2.0, ink);
+            o(12.8, 7.2, 1.4, ink);
+            l(&[(4.0, 16.0), (10.0, 10.2), (16.0, 16.0)], ink);
+        }
+        Ic::Music => {
+            o(5.6, 15.0, 2.2, ink);
+            o(14.2, 13.4, 2.2, ink);
+            l(&[(7.8, 15.0), (7.8, 5.0), (16.4, 3.2), (16.4, 13.4)], ink);
+        }
+        Ic::Video => {
+            b(2.5, 5.0, 12.8, 15.0, 1.8, ink);
+            l(&[(12.8, 9.0), (17.5, 6.2), (17.5, 13.8), (12.8, 11.0)], ink);
+        }
+        Ic::Drive => {
+            b(2.5, 7.0, 17.5, 13.5, 1.8, ink);
+            p.circle_filled(at(14.5, 10.3), 1.1 * s, hot);
+        }
+        Ic::Folder => folder(&l, ink),
+        Ic::Archive => {
+            b(3.0, 3.0, 17.0, 7.5, 1.5, ink);
+            l(&[(4.2, 7.5), (4.2, 15.5), (5.5, 17.0), (14.5, 17.0), (15.8, 15.5), (15.8, 7.5)], ink);
+            l(&[(8.0, 10.5), (12.0, 10.5)], ink);
+        }
+        Ic::Close => {
+            l(&[(4.0, 4.0), (16.0, 16.0)], ink);
+            l(&[(16.0, 4.0), (4.0, 16.0)], ink);
+        }
+        Ic::Plus => {
+            l(&[(10.0, 3.0), (10.0, 17.0)], ink);
+            l(&[(3.0, 10.0), (17.0, 10.0)], ink);
+        }
+        Ic::Down => l(&[(3.5, 7.0), (10.0, 13.5), (16.5, 7.0)], ink),
+        Ic::Right => l(&[(7.0, 3.5), (13.5, 10.0), (7.0, 16.5)], ink),
+        Ic::Min => l(&[(3.0, 10.0), (17.0, 10.0)], ink),
+        Ic::Max => b(3.5, 3.5, 16.5, 16.5, 2.0, ink),
+        Ic::Restore => {
+            b(3.5, 6.5, 13.5, 16.5, 2.0, ink);
+            l(&[(6.8, 3.5), (15.0, 3.5), (16.5, 5.0), (16.5, 13.2)], ink);
+        }
+        Ic::Check => l(&[(3.5, 10.5), (8.0, 15.0), (16.5, 5.5)], ink),
+        Ic::Dot => {
+            p.circle_filled(at(10.0, 10.0), 3.0 * s, ink);
+        }
+        Ic::Hash => {
+            for (a, c) in [((7.5, 3.0), (5.5, 17.0)), ((14.5, 3.0), (12.5, 17.0)), ((3.5, 7.0), (17.0, 7.0)), ((3.0, 13.0), (16.5, 13.0))] {
+                l(&[a, c], ink);
+            }
+        }
+        Ic::Gauge => {
+            arc(10.0, 12.0, 7.0, -205.0, 25.0, ink);
+            l(&[(10.0, 12.0), (13.5, 7.5)], hot);
+        }
+        Ic::Tab => {
+            l(&[(2.5, 15.5), (2.5, 6.0), (4.0, 4.5), (9.5, 4.5), (11.0, 6.0), (11.0, 8.0), (17.5, 8.0), (17.5, 15.5), (2.5, 15.5)], ink);
         }
     }
 }
-/// Small picture in front of a name.
+fn folder(l: &dyn Fn(&[(f32, f32)], Color32), c: Color32) {
+    l(&[(2.5, 14.8), (2.5, 5.2), (3.7, 4.0), (7.6, 4.0), (9.6, 6.0), (16.3, 6.0), (17.5, 7.2), (17.5, 14.8), (16.3, 16.0), (3.7, 16.0), (2.5, 14.8)], c);
+}
+fn page(l: &dyn Fn(&[(f32, f32)], Color32), c: Color32) {
+    l(&[(4.0, 4.0), (5.2, 2.8), (11.5, 2.8), (16.0, 7.2), (16.0, 16.0), (14.8, 17.2), (5.2, 17.2), (4.0, 16.0), (4.0, 4.0)], c);
+    l(&[(11.5, 2.8), (11.5, 7.2), (16.0, 7.2)], c);
+}
+/// Stands in for the system's icon of a file until it is there.
 pub fn file(p: &Painter, r: Rect, dir: bool, arc: bool, dark: bool) {
-    let c = r.center();
-    if dir {
-        let b = Rect::from_center_size(c + vec2(0.0, 1.0), vec2(14.0, 10.0));
-        let col = if dark { Color32::from_rgb(214, 172, 84) } else { Color32::from_rgb(232, 186, 82) };
-        p.rect_filled(Rect::from_min_size(b.min - vec2(0.0, 2.0), vec2(6.0, 4.0)), 1.0, col);
-        p.rect_filled(b, 1.5, col);
-    } else {
-        let b = Rect::from_center_size(c, vec2(10.0, 13.0));
-        let line = if dark { Color32::from_gray(140) } else { Color32::from_gray(150) };
-        let fill = if arc { if dark { Color32::from_rgb(70, 100, 150) } else { Color32::from_rgb(196, 214, 244) } } else if dark { Color32::from_gray(60) } else { Color32::WHITE };
-        p.rect(b, 1.5, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let s = r.width() / 16.0;
+    let q = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(r.min + vec2(x0, y0) * s, r.min + vec2(x1, y1) * s);
+    if dir || arc {
+        p.rect_filled(q(1.0, 2.5, 7.5, 8.0), 1.4 * s, Color32::from_rgb(226, 160, 44));
+        p.rect_filled(q(1.0, 4.0, 15.0, 13.0), 1.4 * s, Color32::from_rgb(233, 172, 56));
+        p.rect_filled(q(1.0, 5.2, 15.0, 13.6), 1.5 * s, Color32::from_rgb(255, 206, 92));
         if arc {
-            for k in 0..3 {
-                p.line_segment([b.center_top() + vec2(-1.5, 2.5 + k as f32 * 3.5), b.center_top() + vec2(1.5, 2.5 + k as f32 * 3.5)], Stroke::new(1.0, line));
+            p.rect_filled(q(7.0, 5.2, 9.0, 13.6), 0.0, Color32::from_rgb(120, 128, 140));
+            for k in 0..4 {
+                let y = 5.8 + k as f32 * 2.0;
+                p.rect_filled(q(7.0 + (k % 2) as f32, y, 8.0 + (k % 2) as f32, y + 1.0), 0.0, Color32::from_gray(235));
             }
         }
+        return;
+    }
+    let edge = if dark { Color32::from_gray(120) } else { Color32::from_gray(165) };
+    let f = q(3.0, 1.0, 13.0, 15.0);
+    p.rect(f, 1.5 * s, if dark { Color32::from_gray(238) } else { Color32::WHITE }, Stroke::new(0.8 * s.min(1.5), edge), StrokeKind::Inside);
+    p.add(Shape::convex_polygon(vec![r.min + vec2(9.5, 1.0) * s, r.min + vec2(13.0, 4.5) * s, r.min + vec2(9.5, 4.5) * s], Color32::from_gray(205), Stroke::NONE));
+    for y in [7.0, 9.0, 11.0] {
+        p.hline((r.left() + 5.0 * s)..=(r.left() + 11.0 * s), r.top() + y * s, Stroke::new(0.7 * s.min(1.5), Color32::from_gray(185)));
     }
 }
 /// Window icon: a rust-coloured tile holding a box.

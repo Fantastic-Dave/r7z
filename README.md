@@ -9,10 +9,12 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 | File | What it is |
 |---|---|
 | `r7z` | Command line, same commands and switches as `7z` (`a b d e h i l rn t u x`) |
-| `r7zfm` | File manager: browse, add, extract, test, delete, rename, checksums, benchmark |
+| `r7zfm` | File manager after Windows 11's Explorer: tabs, address bar, commands, details pane; browse, add, extract, test, delete, rename, copy and paste, checksums, benchmark |
 | `r7z-sfx` | Stub for self-extracting archives (`r7z a -sfx`). Keep it next to the other two |
 
-Explorer's right-click menu: in `r7zfm`, Tools > Explorer right-click menu (or `r7zfm --register` / `--unregister`). It only writes registry keys for the current user. On Windows 11 the entries are under "Show more options".
+Explorer's right-click menu: in `r7zfm`, the ... button > Show in Explorer's right-click menu (or `r7zfm --register` / `--unregister`). It only writes registry keys for the current user. On Windows 11 the entries are under "Show more options".
+
+Files copied in `r7zfm` can be pasted in Explorer and the other way round; what is copied inside an archive is extracted where it is pasted (within `r7zfm`). Keys are Explorer's: Ctrl+T and Ctrl+W for tabs, Alt+arrows to move about, Alt+D for the address, Ctrl+F to search, F2 to rename, Ctrl+Shift+N for a new folder. Settings and recent archives are kept in `r7zfm.txt` in the settings folder. The look follows File Explorer, with [WinRust](https://github.com/HuhDept/WinRust)'s explorer as a reference; none of its code or pictures are used.
 
 ## Formats
 

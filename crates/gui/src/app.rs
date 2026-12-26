@@ -1,10 +1,12 @@
 //! The window: folder and archive browsing, dialogs, job progress.
 use crate::icons::{self, Ic};
+use crate::look;
 use crate::jobs::*;
 use crate::ops::{self, group, human, AddOpts};
-use crate::shell;
+use crate::{shell, sys};
+mod view;
+pub use view::window_size;
 use eframe::egui::*;
-use egui_extras::{Column, TableBuilder};
 use r7z_core::arc::*;
 use r7z_core::extract::{Answer, ExtractOpts, Overwrite};
 use r7z_core::update::Edit;
@@ -38,6 +40,38 @@ enum Col {
     Packed,
     Time,
     Kind,
+    Method,
+}
+/// Where a tab has been.
+#[derive(Clone, PartialEq, Default)]
+struct Place {
+    /// Empty for the start page.
+    dir: PathBuf,
+    arc: Option<PathBuf>,
+    /// The folder in each of the archives open inside one another.
+    subs: Vec<String>,
+}
+/// All that belongs to one tab. The active one's is in `App` itself.
+#[derive(Default)]
+struct Tab {
+    dir: PathBuf,
+    levels: Vec<Level>,
+    rows: Vec<Row>,
+    sel: BTreeSet<usize>,
+    cursor: Option<usize>,
+    anchor: usize,
+    addr: String,
+    filter: String,
+    status: String,
+    here: Place,
+    back: Vec<Place>,
+    fwd: Vec<Place>,
+}
+/// What Copy and Cut put aside.
+enum Clip {
+    Files(Vec<PathBuf>, bool),
+    /// Out of an archive: pasting extracts.
+    Items { arc: SharedArc, pw: std::sync::Arc<PwCell>, items: Vec<usize>, strip: String, from: Option<PathBuf> },
 }
 struct ExtractDlg {
     out: String,
@@ -100,8 +134,6 @@ enum Dlg {
     Add(Box<AddDlg>),
     Text { title: String, rows: Vec<(String, String)> },
     Message { title: String, text: String },
-    /// Prompt for a name: rename (Some(old)) or new folder.
-    Name { old: Option<Row>, text: String, fresh: bool },
     Delete(Vec<String>),
     Launch(usize, String),
     About,
@@ -127,25 +159,31 @@ pub struct App {
     scroll: bool,
     focus: bool,
     hidden: bool,
+    here: Place,
+    back: Vec<Place>,
+    fwd: Vec<Place>,
+    /// Going back or forward, which history does not record.
+    hold: bool,
+    tabs: Vec<Tab>,
+    tab: usize,
+    /// A name being typed: its row, the text, and whether it has just begun.
+    naming: Option<(usize, String, bool)>,
+    clip: Option<(Clip, u32)>,
+    /// The address is being typed rather than shown as buttons.
+    typing: Option<bool>,
+    find: bool,
+    look: view::Look,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, verb: &str, files: Vec<PathBuf>) -> App {
         let ctx = &cc.egui_ctx;
-        ctx.all_styles_mut(|s| {
-            for (t, f) in s.text_styles.iter_mut() {
-                f.size = if *t == TextStyle::Heading { 18.0 } else if *t == TextStyle::Small { 11.0 } else { 13.5 };
-            }
-            s.spacing.item_spacing = vec2(8.0, 5.0);
-            s.spacing.button_padding = vec2(9.0, 4.0);
-            s.interaction.selectable_labels = false;
-            let c = if s.visuals.dark_mode { Color32::from_gray(218) } else { Color32::from_gray(35) };
-            s.visuals.widgets.noninteractive.fg_stroke.color = c;
-            s.visuals.widgets.inactive.fg_stroke.color = c;
-        });
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or(PathBuf::from("."), PathBuf::from);
+        look::setup(ctx);
+        sys::round(cc);
+        let look = view::Look::load();
+        ctx.set_theme(look.theme);
         let mut a = App {
-            dir: home,
+            dir: PathBuf::new(),
             levels: vec![],
             rows: vec![],
             sel: BTreeSet::new(),
@@ -162,7 +200,18 @@ impl App {
             temps: vec![],
             scroll: false,
             focus: true,
-            hidden: false,
+            hidden: look.hidden,
+            here: Place::default(),
+            back: vec![],
+            fwd: vec![],
+            hold: false,
+            tabs: vec![Tab::default()],
+            tab: 0,
+            naming: None,
+            clip: None,
+            typing: None,
+            find: false,
+            look,
         };
         let first = files.first().and_then(|f| std::path::absolute(f).ok());
         if matches!(verb, "" | "--open") {
@@ -177,9 +226,11 @@ impl App {
         } else if let Some(f) = first {
             a.dir = f.parent().map(|p| p.to_path_buf()).unwrap_or_default();
             a.one_shot = true;
+            ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
             a.verb(ctx, verb, files);
         }
         a.reload();
+        a.here = a.place();
         a
     }
     fn verb(&mut self, ctx: &Context, verb: &str, files: Vec<PathBuf>) {
@@ -210,10 +261,14 @@ impl App {
     fn reload(&mut self) {
         let keep: BTreeSet<String> = self.sel.iter().filter_map(|i| self.rows.get(*i)).map(|r| r.name.clone()).collect();
         self.rows.clear();
+        self.naming = None;
         if let Some(l) = self.levels.last() {
             self.rows = arc_rows(&l.o.entries, &l.sub);
             let base: Vec<String> = self.levels.iter().map(|l| if l.sub.is_empty() { l.o.title.clone() } else { format!("{}/{}", l.o.title, l.sub) }).collect();
             self.addr = self.dir.join(base.join("/")).display().to_string();
+        } else if self.at_home() {
+            self.addr.clear();
+            self.look.refresh();
         } else {
             self.addr = self.dir.display().to_string();
             match std::fs::read_dir(&self.dir) {
@@ -258,7 +313,8 @@ impl App {
                 Col::Size => a.size.cmp(&b.size),
                 Col::Packed => a.packed.cmp(&b.packed),
                 Col::Time => a.mtime.cmp(&b.mtime),
-                Col::Kind => a.kind().cmp(&b.kind()),
+                Col::Kind => ext(&a.name).cmp(&ext(&b.name)),
+                Col::Method => a.method.cmp(&b.method),
             }
             .then_with(|| natural(&a.name, &b.name));
             b.dir.cmp(&a.dir).then(if up { o } else { o.reverse() })
@@ -271,6 +327,105 @@ impl App {
         self.sel.clear();
         self.cursor = None;
         self.status.clear();
+        self.typing = None;
+        let now = self.place();
+        if now != self.here {
+            let old = std::mem::replace(&mut self.here, now);
+            if !self.hold {
+                self.back.push(old);
+                self.fwd.clear();
+            }
+        }
+    }
+    fn at_home(&self) -> bool {
+        self.levels.is_empty() && self.dir.as_os_str().is_empty()
+    }
+    fn place(&self) -> Place {
+        Place { dir: self.dir.clone(), arc: self.levels.first().and_then(|l| l.o.path.clone()), subs: self.levels.iter().map(|l| l.sub.clone()).collect() }
+    }
+    /// One step back or forward.
+    fn travel(&mut self, ctx: &Context, back: bool) {
+        if self.job.is_some() {
+            return;
+        }
+        let Some(p) = (if back { self.back.pop() } else { self.fwd.pop() }) else { return };
+        let now = self.here.clone();
+        if back { self.fwd.push(now) } else { self.back.push(now) }
+        self.hold = true;
+        let same = p.arc.is_some() && self.levels.first().is_some_and(|l| l.o.path == p.arc);
+        self.dir = p.dir.clone();
+        if same && p.subs.len() <= self.levels.len() {
+            self.levels.truncate(p.subs.len());
+            for (l, s) in self.levels.iter_mut().zip(&p.subs) {
+                l.sub = s.clone();
+            }
+            self.goto();
+        } else {
+            self.levels.clear();
+            self.goto();
+            if let Some(a) = p.arc {
+                self.open_disk(ctx, a);
+                let sub = p.subs.into_iter().next().unwrap_or_default();
+                self.after = Some(Box::new(move |a, _| {
+                    if let (Some(l), false) = (a.levels.first_mut(), sub.is_empty()) {
+                        l.sub = sub;
+                        a.goto();
+                    }
+                }));
+            }
+        }
+        self.hold = self.job.is_some();
+    }
+    fn swap_tab(&mut self, t: &mut Tab) {
+        use std::mem::swap;
+        swap(&mut self.dir, &mut t.dir);
+        swap(&mut self.levels, &mut t.levels);
+        swap(&mut self.rows, &mut t.rows);
+        swap(&mut self.sel, &mut t.sel);
+        swap(&mut self.cursor, &mut t.cursor);
+        swap(&mut self.anchor, &mut t.anchor);
+        swap(&mut self.addr, &mut t.addr);
+        swap(&mut self.filter, &mut t.filter);
+        swap(&mut self.status, &mut t.status);
+        swap(&mut self.here, &mut t.here);
+        swap(&mut self.back, &mut t.back);
+        swap(&mut self.fwd, &mut t.fwd);
+    }
+    fn show_tab(&mut self, i: usize) {
+        if self.job.is_some() || i >= self.tabs.len() || i == self.tab {
+            return;
+        }
+        let mut t = Tab::default();
+        self.swap_tab(&mut t);
+        self.tabs[self.tab] = t;
+        let mut t = std::mem::take(&mut self.tabs[i]);
+        self.swap_tab(&mut t);
+        self.tab = i;
+        self.typing = None;
+        // The folder may have changed meanwhile.
+        self.reload();
+    }
+    fn new_tab(&mut self, dir: PathBuf) {
+        if self.job.is_none() {
+            self.tabs.push(Tab { here: Place { dir: dir.clone(), ..Default::default() }, dir, ..Default::default() });
+            self.show_tab(self.tabs.len() - 1);
+        }
+    }
+    fn close_tab(&mut self, ctx: &Context, i: usize) {
+        if self.job.is_some() {
+            return;
+        }
+        if self.tabs.len() == 1 {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        if i == self.tab {
+            self.show_tab(if i + 1 < self.tabs.len() { i + 1 } else { i - 1 });
+        }
+        self.tabs.remove(i);
+        if self.tab > i {
+            self.tab -= 1;
+        }
     }
     fn up(&mut self) {
         let mut from;
@@ -288,9 +443,12 @@ impl App {
                 l.sub = d.to_string();
             }
         } else {
+            if self.at_home() {
+                return;
+            }
             from = self.dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let Some(p) = self.dir.parent() else { return };
-            self.dir = p.to_path_buf();
+            // Above a drive lies the start page.
+            self.dir = self.dir.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         }
         self.goto();
         // Stand on the thing just left.
@@ -301,6 +459,12 @@ impl App {
     }
     fn go_address(&mut self, ctx: &Context) {
         let p = PathBuf::from(self.addr.trim().trim_matches('"'));
+        if p.as_os_str().is_empty() || self.addr.trim().eq_ignore_ascii_case("home") {
+            self.levels.clear();
+            self.dir = PathBuf::new();
+            self.goto();
+            return;
+        }
         if p.is_dir() {
             self.levels.clear();
             self.dir = p;
@@ -397,7 +561,7 @@ impl App {
                     self.dlg = Some(add_dlg(f, 0));
                 }
             }
-            Ic::Extract | Ic::Copy if inside => {
+            Ic::Extract if inside => {
                 let l = self.levels.last().unwrap();
                 let name = ops::own_folder(Path::new(&self.levels[0].o.title)).to_string_lossy().into_owned();
                 let whole = self.sel.is_empty() && l.sub.is_empty();
@@ -426,12 +590,12 @@ impl App {
                     self.test_files(ctx, f);
                 }
             }
-            Ic::Copy | Ic::Move if !inside => {
+            Ic::CopyTo | Ic::MoveTo if !inside => {
                 let f = self.picked_paths();
                 if f.is_empty() {
                     return;
                 }
-                let mv = i == Ic::Move;
+                let mv = i == Ic::MoveTo;
                 if let Some(d) = rfd::FileDialog::new().set_title(if mv { "Move to" } else { "Copy to" }).set_directory(&self.dir).pick_folder() {
                     self.run(ctx, if mv { "Moving" } else { "Copying" }, move |c| transfer(&f, &d, mv, c));
                     self.after = Some(Box::new(|a, _| a.reload()));
@@ -443,12 +607,102 @@ impl App {
                     self.dlg = Some(Dlg::Delete(v));
                 }
             }
+            Ic::Copy | Ic::Cut => self.copy(i == Ic::Cut),
+            Ic::Paste => self.paste(ctx),
+            Ic::Rename => self.ask_rename(),
             Ic::Info => self.info(),
             Ic::Up => self.up(),
             _ => {}
         }
     }
+    fn copy(&mut self, cut: bool) {
+        if self.sel.is_empty() {
+            return;
+        }
+        let n = self.sel.len();
+        let c = if let Some(l) = self.levels.last() {
+            if cut {
+                return;
+            }
+            sys::clip_clear();
+            Clip::Items { arc: l.o.arc.clone(), pw: l.o.pw.clone(), items: self.items(), strip: l.sub.clone(), from: self.levels[0].o.path.clone() }
+        } else {
+            let f = self.picked_paths();
+            sys::copy_files(&f, cut);
+            Clip::Files(f, cut)
+        };
+        let inside = matches!(c, Clip::Items { .. });
+        self.status = format!("{n} item{} {}", if n == 1 { "" } else { "s" }, if inside { "copied: paste into a folder to extract" } else if cut { "cut" } else { "copied" });
+        self.clip = Some((c, sys::clip_count()));
+    }
+    /// Whether something else has been copied since.
+    fn own_clip(&self) -> bool {
+        self.clip.as_ref().is_some_and(|c| c.1 == sys::clip_count())
+    }
+    fn can_paste(&self) -> bool {
+        !self.at_home() && (self.levels.is_empty() || self.writable()) && (self.own_clip() || sys::has_files())
+    }
+    fn paste(&mut self, ctx: &Context) {
+        if !self.can_paste() {
+            return;
+        }
+        let (files, cut) = match self.clip.as_ref().filter(|_| self.own_clip()) {
+            Some((Clip::Files(f, cut), _)) => (f.clone(), *cut),
+            Some((Clip::Items { arc, pw, items, strip, from }, _)) => {
+                if !self.levels.is_empty() {
+                    self.status = "Paste into a folder to extract these files".into();
+                    return;
+                }
+                let (arc, pw, items) = (arc.clone(), pw.clone(), items.clone());
+                let o = ExtractOpts { out: self.dir.clone(), paths: true, overwrite: Overwrite::Ask, symlinks: true, mtime: true, zone_id: from.as_deref().and_then(ops::zone_of), strip: strip.clone() };
+                self.run(ctx, "Extracting", move |c| ops::extract(&arc, &pw, &items, o, c));
+                self.after = Some(Box::new(|a, _| a.reload()));
+                return;
+            }
+            None => match sys::pasted() {
+                Some(v) => v,
+                None => return,
+            },
+        };
+        if !self.levels.is_empty() {
+            self.add_inside(ctx, files);
+            return;
+        }
+        let d = self.dir.clone();
+        self.run(ctx, if cut { "Moving" } else { "Copying" }, move |c| transfer(&files, &d, cut, c));
+        self.after = Some(Box::new(move |a, _| {
+            if cut {
+                a.clip = None;
+                sys::clip_clear();
+            }
+            a.reload();
+        }));
+    }
+    fn new_folder(&mut self) {
+        if !self.levels.is_empty() || self.at_home() {
+            return;
+        }
+        let name = (1..).map(|i| if i == 1 { "New folder".to_string() } else { format!("New folder ({i})") }).find(|n| !self.dir.join(n).exists()).unwrap();
+        if let Err(e) = std::fs::create_dir(self.dir.join(&name)) {
+            self.status = e.to_string();
+            return;
+        }
+        self.filter.clear();
+        self.reload();
+        if let Some(i) = self.rows.iter().position(|r| r.name == name) {
+            self.sel = BTreeSet::from([i]);
+            self.cursor = Some(i);
+            self.scroll = true;
+            self.ask_rename();
+        }
+    }
     fn info(&mut self) {
+        let rows = self.facts();
+        if !rows.is_empty() {
+            self.dlg = Some(Dlg::Text { title: "Properties".into(), rows });
+        }
+    }
+    fn facts(&self) -> Vec<(String, String)> {
         let mut rows: Vec<(String, String)> = vec![];
         let t = |v: Option<u64>| v.map_or(String::new(), |t| fmt_time(t));
         let p = self.picked();
@@ -484,9 +738,7 @@ impl App {
             rows.extend(l.o.info.iter().cloned());
         }
         rows.retain(|r| !r.1.is_empty());
-        if !rows.is_empty() {
-            self.dlg = Some(Dlg::Text { title: "Properties".into(), rows });
-        }
+        rows
     }
     fn test_files(&mut self, ctx: &Context, f: Vec<PathBuf>) {
         self.run(ctx, "Testing", move |c| {
@@ -552,6 +804,7 @@ impl App {
             let (sub, pw) = (l.sub, l.o.pw.known.lock().unwrap().clone());
             let Some(p) = l.o.path else { return };
             a.levels.clear();
+            a.hold = true;
             a.job = Some(Job::spawn(ctx, "Opening", true, move |c| Ok(Outcome::Opened(ops::open_file(&p, c)?))));
             a.after = Some(Box::new(move |a, _| {
                 if let Some(l) = a.levels.last_mut() {
@@ -585,6 +838,7 @@ impl App {
         }
     }
     fn rename(&mut self, ctx: &Context, r: &Row, to: &str) {
+        let r = &Row { name: r.name.clone(), path: r.path.clone(), method: String::new(), ..*r };
         let to = to.trim().to_string();
         if to.is_empty() || to.contains(['/', '\\']) || to == r.name || to == "." || to == ".." {
             return;
@@ -659,6 +913,9 @@ impl App {
                         // A lone tar inside gzip and friends is what people want to see.
                         let tar = o.entries.len() == 1 && o.entries[0].path.to_lowercase().ends_with(".tar");
                         let next = (tar && o.path.is_some()).then(|| (o.arc.clone(), o.pw.clone()));
+                        if let Some(p) = &o.path {
+                            self.look.opened(p);
+                        }
                         self.levels.push(Level { o, sub: String::new() });
                         self.goto();
                         if let Some((a, pw)) = next {
@@ -704,6 +961,11 @@ impl App {
             }
         }
     }
+    fn settle(&mut self) {
+        if self.job.is_none() {
+            self.hold = false;
+        }
+    }
     fn job_ui(&mut self, ctx: &Context) {
         let Some(j) = &mut self.job else { return };
         if j.quiet && j.t0.elapsed() < Duration::from_millis(400) && j.ctl.st.lock().unwrap().ask.is_none() {
@@ -727,7 +989,7 @@ impl App {
                         // Paths are easier to check in the open.
                         j.show_pw |= j.input.is_empty();
                     }
-                    let r = ui.add(TextEdit::singleline(&mut j.input).password(!j.show_pw).desired_width(f32::INFINITY).hint_text("Password"));
+                    let r = ui.add(edit(&mut j.input).password(!j.show_pw).desired_width(f32::INFINITY).hint_text("Password"));
                     if !ui.ctx().memory(|m| m.focused().is_some()) {
                         r.request_focus();
                     }
@@ -749,10 +1011,10 @@ impl App {
                     ui.add_space(4.0);
                     let d = |v: (Option<u64>, Option<u64>)| format!("{} bytes, {}", v.0.map_or("?".into(), group), v.1.map_or("no date".into(), fmt_time));
                     Grid::new("ov").num_columns(2).show(ui, |ui| {
-                        ui.label("On disk");
+                        ui.label("Already there");
                         ui.label(d(old));
                         ui.end_row();
-                        ui.label("In archive");
+                        ui.label("New one");
                         ui.label(d(new));
                         ui.end_row();
                     });
@@ -902,32 +1164,6 @@ impl App {
                         keep = false;
                     }
                 }
-                Dlg::Name { old, text, fresh } => {
-                    ui.set_width(380.0);
-                    ui.heading(if old.is_some() { "Rename" } else { "New folder" });
-                    let r = ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY));
-                    if std::mem::take(fresh) {
-                        r.request_focus();
-                    }
-                    let (y, n) = buttons(ui, "OK", "Cancel");
-                    if y || enter {
-                        let (o, t) = (old.take(), text.clone());
-                        act = Some(Box::new(move |a, c| match o {
-                            Some(r) => a.rename(c, &r, &t),
-                            None => {
-                                if !t.trim().is_empty() && !t.contains(['/', '\\']) {
-                                    if let Err(e) = std::fs::create_dir(a.dir.join(t.trim())) {
-                                        a.status = e.to_string();
-                                    }
-                                    a.reload();
-                                }
-                            }
-                        }));
-                        keep = false;
-                    } else if n {
-                        keep = false;
-                    }
-                }
                 Dlg::Extract(x) => {
                     ui.set_width(480.0_f32.min(ctx.content_rect().width() - 60.0));
                     ui.heading("Extract");
@@ -937,14 +1173,14 @@ impl App {
                     ui.add_space(6.0);
                     Grid::new("ex").num_columns(2).spacing([14.0, 7.0]).show(ui, |ui| {
                         ui.label("Folders");
-                        ComboBox::from_id_salt("p").width(230.0).selected_text(if x.paths { "Keep folder structure" } else { "Put all files in one folder" }).show_ui(ui, |ui| {
+                        pull("p").width(230.0).selected_text(if x.paths { "Keep folder structure" } else { "Put all files in one folder" }).show_ui(ui, |ui| {
                             ui.selectable_value(&mut x.paths, true, "Keep folder structure");
                             ui.selectable_value(&mut x.paths, false, "Put all files in one folder");
                         });
                         ui.end_row();
                         ui.label("Existing files");
                         let ov = [(Overwrite::Ask, "Ask"), (Overwrite::Always, "Replace"), (Overwrite::Skip, "Skip"), (Overwrite::Rename, "Rename the new file"), (Overwrite::RenameOld, "Rename the old file")];
-                        ComboBox::from_id_salt("o").width(230.0).selected_text(ov.iter().find(|v| v.0 == x.overwrite).unwrap().1).show_ui(ui, |ui| {
+                        pull("o").width(230.0).selected_text(ov.iter().find(|v| v.0 == x.overwrite).unwrap().1).show_ui(ui, |ui| {
                             for (v, t) in ov {
                                 ui.selectable_value(&mut x.overwrite, v, t);
                             }
@@ -992,14 +1228,14 @@ impl App {
                     }
                 }
                 Dlg::Add(x) => {
-                    ui.set_width(500.0_f32.min(ctx.content_rect().width() - 50.0));
-                    ui.heading("Add to archive");
+                    ui.set_width(540.0_f32.min(ctx.content_rect().width() - 50.0));
+                    ui.heading("Compress");
                     ui.add_space(4.0);
                     let old = x.kind;
                     path_row(ui, &mut x.path, |p| rfd::FileDialog::new().set_directory(p.parent().unwrap_or(p)).set_file_name(p.file_name().unwrap_or_default().to_string_lossy()).save_file());
                     ui.add_space(6.0);
                     ScrollArea::vertical().max_height(ctx.content_rect().height() - 210.0).show(ui, |ui| {
-                        Grid::new("ad").num_columns(4).spacing([12.0, 7.0]).show(ui, |ui| {
+                        Grid::new("ad").num_columns(4).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
                             ui.label("Format");
                             combo(ui, "k", &mut x.kind, &KINDS.map(|k| k.0));
                             ui.label("Threads");
@@ -1025,18 +1261,18 @@ impl App {
                             ui.label("Update");
                             combo(ui, "u", &mut x.mode, &["Add and replace", "Update older", "Freshen existing", "Synchronise"]);
                             ui.label("Volume size");
-                            ui.add_enabled(x.kind == 0 || x.kind == 1, TextEdit::singleline(&mut x.volume).hint_text("for example 100m").desired_width(120.0));
+                            ui.add_enabled(x.kind == 0 || x.kind == 1, edit(&mut x.volume).hint_text("for example 100m").desired_width(120.0));
                             ui.end_row();
                         });
                         ui.add_space(6.0);
                         ui.add_enabled_ui(x.kind < 2, |ui| {
-                            Grid::new("pw").num_columns(2).spacing([12.0, 7.0]).show(ui, |ui| {
+                            Grid::new("pw").num_columns(2).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
                                 ui.label("Password");
-                                ui.add(TextEdit::singleline(&mut x.pw).password(!x.show).desired_width(260.0));
+                                ui.add(edit(&mut x.pw).password(!x.show).desired_width(260.0));
                                 ui.end_row();
                                 if !x.show {
                                     ui.label("Repeat it");
-                                    ui.add(TextEdit::singleline(&mut x.pw2).password(true).desired_width(260.0));
+                                    ui.add(edit(&mut x.pw2).password(true).desired_width(260.0));
                                     ui.end_row();
                                 }
                             });
@@ -1094,416 +1330,20 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------ main window
-    fn menu(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        let inside = !self.levels.is_empty();
-        let any = !self.sel.is_empty();
-        let one = self.sel.len() == 1;
-        let w = self.writable();
-        MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if ui.add(Button::new("Open").shortcut_text("Enter")).clicked() {
-                    if let Some(i) = self.cursor {
-                        self.activate(&ctx, i);
-                    }
-                }
-                ui.separator();
-                if ui.add_enabled(one && (!inside || w), Button::new("Rename...").shortcut_text("F2")).clicked() {
-                    self.ask_rename();
-                }
-                if ui.add_enabled(any && (!inside || w), Button::new("Delete...").shortcut_text("Del")).clicked() {
-                    self.action(&ctx, Ic::Delete);
-                }
-                if ui.add_enabled(!inside, Button::new("New folder...").shortcut_text("F7")).clicked() {
-                    self.dlg = Some(Dlg::Name { old: None, text: String::new(), fresh: true });
-                }
-                ui.separator();
-                if ui.add_enabled(any && !inside, Button::new("Checksums")).clicked() {
-                    let f = self.picked_paths();
-                    self.run(&ctx, "Checksums", move |c| ops::hash(&f, c));
-                }
-                if ui.button("Properties").clicked() {
-                    self.info();
-                }
-                ui.separator();
-                if ui.button("Exit").clicked() {
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui.add(Button::new("Select all").shortcut_text("Ctrl+A")).clicked() {
-                    self.sel = (0..self.rows.len()).collect();
-                }
-                if ui.button("Select none").clicked() {
-                    self.sel.clear();
-                }
-                if ui.button("Invert selection").clicked() {
-                    self.sel = (0..self.rows.len()).filter(|i| !self.sel.contains(i)).collect();
-                }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.checkbox(&mut self.hidden, "Hidden files").clicked() {
-                    self.reload();
-                }
-                if ui.add(Button::new("Refresh").shortcut_text("F5")).clicked() {
-                    self.reload();
-                }
-                ui.separator();
-                let mut t = ctx.options(|o| o.theme_preference);
-                for (v, n) in [(ThemePreference::System, "Follow the system"), (ThemePreference::Light, "Light"), (ThemePreference::Dark, "Dark")] {
-                    if ui.radio_value(&mut t, v, n).clicked() {
-                        ctx.set_theme(v);
-                    }
-                }
-            });
-            ui.menu_button("Tools", |ui| {
-                if ui.button("Benchmark").clicked() {
-                    self.run(&ctx, "Benchmark", ops::bench);
-                }
-                if cfg!(windows) {
-                    let on = shell::registered();
-                    let mut v = on;
-                    if ui.checkbox(&mut v, "Explorer right-click menu").clicked() {
-                        let r = if on { shell::unregister() } else { shell::register() };
-                        self.status = match r {
-                            Ok(()) if on => "Removed from the right-click menu".into(),
-                            Ok(()) => "Added to the right-click menu (Windows 11: under Show more options)".into(),
-                            Err(e) => e.to_string(),
-                        };
-                    }
-                }
-            });
-            ui.menu_button("Help", |ui| {
-                if ui.button("About").clicked() {
-                    self.dlg = Some(Dlg::About);
-                }
-            });
-        });
-    }
-    fn ask_rename(&mut self) {
-        let Some(i) = self.sel.first().copied().filter(|_| self.sel.len() == 1) else { return };
-        let r = &self.rows[i];
-        let r = Row { name: r.name.clone(), path: r.path.clone(), method: String::new(), ..*r };
-        self.dlg = Some(Dlg::Name { text: r.name.clone(), old: Some(r), fresh: true });
-    }
-    fn toolbar(&mut self, ui: &mut Ui) {
-        let inside = !self.levels.is_empty();
-        let any = !self.sel.is_empty();
-        let w = self.writable();
-        let ctx = ui.ctx().clone();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, n, on) in [
-                (Ic::Add, "Add", if inside { w } else { any }),
-                (Ic::Extract, "Extract", inside || any),
-                (Ic::Test, "Test", inside || any),
-                (Ic::Copy, "Copy", !inside && any),
-                (Ic::Move, "Move", !inside && any),
-                (Ic::Delete, "Delete", any && (!inside || w)),
-                (Ic::Info, "Info", inside || any),
-            ] {
-                let (r, resp) = ui.allocate_exact_size(vec2(62.0, 52.0), if on { Sense::click() } else { Sense::hover() });
-                resp.widget_info(|| WidgetInfo::labeled(Role::Button, on, n));
-                let v = ui.style().interact(&resp);
-                if on && (resp.hovered() || resp.has_focus()) {
-                    ui.painter().rect_filled(r, 5.0, v.weak_bg_fill);
-                }
-                let dark = ui.visuals().dark_mode;
-                icons::paint(ui.painter(), Rect::from_center_size(r.center() - vec2(0.0, 8.0), Vec2::splat(24.0)), i, on, dark);
-                let c = if on { ui.visuals().text_color() } else { ui.visuals().weak_text_color().gamma_multiply(0.6) };
-                ui.painter().text(r.center_bottom() - vec2(0.0, 5.0), Align2::CENTER_BOTTOM, n, FontId::proportional(12.5), c);
-                if resp.clicked() {
-                    self.action(&ctx, i);
-                }
-            }
-        });
-    }
-    fn address(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        ui.horizontal(|ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(26.0, 24.0), Sense::click());
-            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Up one level"));
-            if resp.hovered() {
-                ui.painter().rect_filled(r, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
-            }
-            icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(18.0)), Ic::Up, true, ui.visuals().dark_mode);
-            if resp.on_hover_text("Up one level (Backspace)").clicked() {
-                self.up();
-            }
-            let fw = 170.0;
-            let a = ui.add(TextEdit::singleline(&mut self.addr).desired_width((ui.available_width() - fw - 16.0).max(80.0)));
-            if a.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                self.go_address(&ctx);
-            }
-            let f = ui.add(TextEdit::singleline(&mut self.filter).hint_text("Filter by name").desired_width(fw));
-            if f.changed() {
-                self.reload();
-                self.sel.clear();
-            }
-        });
-    }
-    fn list(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        let inside = !self.levels.is_empty();
-        let dark = ui.visuals().dark_mode;
-        let mut sort = self.sort;
-        let mut open = None;
-        let mut menu: Option<Ic> = None;
-        let mut rename = false;
-        let mods = ui.input(|i| i.modifiers);
-        let wide = ui.available_width();
-        let mut t = TableBuilder::new(ui)
-            .striped(true)
-            .resizable(true)
-            .sense(Sense::click())
-            .auto_shrink(false)
-            .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::initial((wide - if inside { 460.0 } else { 370.0 }).max(180.0)).at_least(120.0).clip(true))
-            .column(Column::initial(100.0).at_least(60.0));
-        if inside {
-            t = t.column(Column::initial(100.0).at_least(60.0));
-        }
-        t = t.column(Column::initial(145.0).at_least(80.0).clip(true)).column(Column::remainder().at_least(60.0).clip(true));
-        if std::mem::take(&mut self.scroll) {
-            t = t.scroll_to_row(self.cursor.unwrap_or(0), None);
-        }
-        let mut cols = vec![(Col::Name, "Name"), (Col::Size, "Size")];
-        if inside {
-            cols.push((Col::Packed, "Packed"));
-        }
-        cols.push((Col::Time, "Modified"));
-        cols.push((Col::Kind, if inside { "Method" } else { "Type" }));
-        t.header(24.0, |mut h| {
-            for (c, n) in &cols {
-                let (_, r) = h.col(|ui| {
-                    let right = matches!(c, Col::Size | Col::Packed);
-                    ui.with_layout(if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) }, |ui| {
-                        if *c == Col::Time {
-                            ui.add_space(8.0);
-                        }
-                        ui.add(Label::new(RichText::new(*n).strong()).sense(Sense::empty()));
-                        if sort.0 == *c {
-                            let (q, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::empty());
-                            let y = if sort.1 { -2.0 } else { 2.0 };
-                            let m = q.center();
-                            ui.painter().add(Shape::line(vec![m + vec2(-3.5, -y), m + vec2(0.0, y), m + vec2(3.5, -y)], Stroke::new(1.4, ui.visuals().text_color())));
-                        }
-                    });
-                });
-                if r.clicked() {
-                    sort = (*c, if sort.0 == *c { !sort.1 } else { true });
-                }
-            }
-        })
-        .body(|b| {
-            b.rows(23.0, self.rows.len(), |mut row| {
-                let i = row.index();
-                let r = &self.rows[i];
-                row.set_selected(self.sel.contains(&i));
-                row.col(|ui| {
-                    let (q, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::empty());
-                    icons::file(ui.painter(), q, r.dir, is_arc(&r.name), dark);
-                    ui.add(Label::new(&*r7z_core::util::printable(&r.name)).truncate().sense(Sense::empty()));
-                });
-                let num = |ui: &mut Ui, v: Option<u64>| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add(Label::new(v.map_or(String::new(), group)).sense(Sense::empty())));
-                };
-                row.col(|ui| num(ui, r.size));
-                if inside {
-                    row.col(|ui| num(ui, r.packed));
-                }
-                row.col(|ui| {
-                    ui.add_space(8.0);
-                    ui.add(Label::new(r.mtime.map_or(String::new(), fmt_time)).truncate().sense(Sense::empty()));
-                });
-                row.col(|ui| {
-                    ui.add(Label::new(r.kind()).truncate().sense(Sense::empty()));
-                });
-                let resp = row.response();
-                if resp.clicked() {
-                    self.focus = true;
-                    self.cursor = Some(i);
-                    if mods.shift {
-                        let (a, b) = (self.anchor.min(i), self.anchor.max(i));
-                        if !mods.command {
-                            self.sel.clear();
-                        }
-                        self.sel.extend(a..=b);
-                    } else {
-                        self.anchor = i;
-                        if mods.command {
-                            if !self.sel.remove(&i) {
-                                self.sel.insert(i);
-                            }
-                        } else {
-                            self.sel = BTreeSet::from([i]);
-                        }
-                    }
-                }
-                if resp.double_clicked() {
-                    open = Some(i);
-                }
-                if resp.secondary_clicked() && !self.sel.contains(&i) {
-                    self.sel = BTreeSet::from([i]);
-                    self.cursor = Some(i);
-                    self.anchor = i;
-                }
-                resp.context_menu(|ui| {
-                    if ui.button("Open").clicked() {
-                        open = Some(i);
-                    }
-                    ui.separator();
-                    for (ic, n, on) in [(Ic::Extract, "Extract...", true), (Ic::Test, "Test", true), (Ic::Add, "Add to archive...", !inside), (Ic::Delete, "Delete...", true), (Ic::Info, "Properties", true)] {
-                        if on && ui.button(n).clicked() {
-                            menu = Some(ic);
-                        }
-                    }
-                    if ui.button("Rename...").clicked() {
-                        rename = true;
-                    }
-                });
-            });
-        });
-        if self.rows.is_empty() {
-            ui.painter().text(ui.max_rect().center(), Align2::CENTER_CENTER, if self.filter.is_empty() { "This folder is empty" } else { "Nothing matches the filter" }, FontId::proportional(14.0), ui.visuals().weak_text_color());
-        }
-        if sort != self.sort {
-            self.sort = sort;
-            self.reload();
-        }
-        if let Some(m) = menu {
-            self.action(&ctx, m);
-        }
-        if rename && (!inside || self.writable()) {
-            self.ask_rename();
-        }
-        if let Some(i) = open {
-            self.activate(&ctx, i);
-        }
-    }
-    fn keys(&mut self, ctx: &Context) {
-        if self.dlg.is_some() || self.job.is_some() || ctx.memory(|m| m.focused().is_some()) || ctx.any_popup_open() {
-            return;
-        }
-        let n = self.rows.len();
-        let page = 20;
-        let (mut mv, mut shift) = (None, false);
-        let mut act = None;
-        ctx.input(|i| {
-            shift = i.modifiers.shift;
-            let c = self.cursor.map_or(-1, |c| c as i64);
-            for (k, v) in [(Key::ArrowDown, c + 1), (Key::ArrowUp, c - 1), (Key::PageDown, c + page), (Key::PageUp, c - page), (Key::Home, 0), (Key::End, n as i64 - 1)] {
-                if i.key_pressed(k) {
-                    mv = Some(v.clamp(0, n.max(1) as i64 - 1) as usize);
-                }
-            }
-            for k in [Key::Enter, Key::Backspace, Key::Delete, Key::F2, Key::F5, Key::F7] {
-                if i.key_pressed(k) {
-                    act = Some(k);
-                }
-            }
-            if i.modifiers.command && i.key_pressed(Key::A) {
-                act = Some(Key::A);
-            }
-        });
-        if let Some(m) = mv.filter(|_| n > 0) {
-            self.cursor = Some(m);
-            if shift {
-                self.sel = (self.anchor.min(m)..=self.anchor.max(m)).collect();
-            } else {
-                self.anchor = m;
-                self.sel = BTreeSet::from([m]);
-            }
-            self.scroll = true;
-        }
-        match act {
-            Some(Key::Enter) => {
-                if let Some(i) = self.cursor {
-                    self.activate(ctx, i);
-                }
-            }
-            Some(Key::Backspace) => self.up(),
-            Some(Key::Delete) => self.action(ctx, Ic::Delete),
-            Some(Key::F2) if self.levels.is_empty() || self.writable() => self.ask_rename(),
-            Some(Key::F5) => self.reload(),
-            Some(Key::F7) if self.levels.is_empty() => self.dlg = Some(Dlg::Name { old: None, text: String::new(), fresh: true }),
-            Some(Key::A) => self.sel = (0..n).collect(),
-            _ => {}
-        }
-    }
-}
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.poll(&ctx);
-        if self.one_shot {
-            CentralPanel::default().show(ui, |_| {});
-            self.dialogs(&ctx);
-            self.job_ui(&ctx);
-            return;
-        }
-        self.keys(&ctx);
-        let drop: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
-        if !drop.is_empty() && self.job.is_none() && self.dlg.is_none() {
-            if !self.levels.is_empty() {
-                self.add_inside(&ctx, drop);
-            } else if drop.len() == 1 && drop[0].is_file() && is_arc(&drop[0].to_string_lossy()) {
-                self.dir = drop[0].parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                self.goto();
-                self.open_disk(&ctx, drop[0].clone());
-            } else {
-                self.dlg = Some(add_dlg(drop, 0));
-            }
-        }
-        Panel::top("top").show(ui, |ui| {
-            self.menu(ui);
-            self.toolbar(ui);
-            ui.add_space(2.0);
-            self.address(ui);
-            ui.add_space(4.0);
-        });
-        Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let p = self.picked();
-                let size: u64 = if p.is_empty() { self.rows.iter().filter_map(|r| r.size).sum() } else { p.iter().filter_map(|r| r.size).sum() };
-                ui.label(if p.is_empty() { if self.rows.len() == 1 { "1 item".into() } else { format!("{} items", self.rows.len()) } } else { format!("{} of {} selected", p.len(), self.rows.len()) });
-                ui.separator();
-                ui.label(format!("{} bytes", group(size)));
-                if let Some(l) = self.levels.last() {
-                    ui.separator();
-                    ui.label(l.o.kind);
-                }
-                if !self.status.is_empty() {
-                    ui.separator();
-                    ui.add(Label::new(&self.status).truncate());
-                }
-            });
-        });
-        CentralPanel::default().show(ui, |ui| self.list(ui));
-        self.dialogs(&ctx);
-        self.job_ui(&ctx);
-        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-            let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("drop")));
-            let r = ctx.content_rect();
-            p.rect_filled(r, 0.0, Color32::from_black_alpha(120));
-            p.text(r.center(), Align2::CENTER_CENTER, if self.levels.is_empty() { "Drop to open or compress" } else { "Drop to add to this archive" }, FontId::proportional(20.0), Color32::WHITE);
-        }
-    }
 }
 
 // --------------------------------------------------------------- helpers
 
 impl Row {
     fn kind(&self) -> String {
-        if self.idx.is_some() && !self.dir {
-            return if self.enc { format!("{} (encrypted)", self.method) } else { self.method.clone() };
-        }
-        if self.dir {
-            return "Folder".into();
-        }
-        self.name.rsplit_once('.').map_or("File".into(), |x| x.1.to_uppercase())
+        view::type_of(&self.name, self.dir)
     }
+    fn how(&self) -> String {
+        if self.enc { format!("{} (encrypted)", self.method) } else { self.method.clone() }
+    }
+}
+fn ext(n: &str) -> String {
+    n.rsplit_once('.').map_or(String::new(), |x| x.1.to_lowercase())
 }
 fn norm(p: &str) -> String {
     p.split('/').filter(|c| !c.is_empty() && *c != ".").collect::<Vec<_>>().join("/")
@@ -1619,23 +1459,29 @@ fn span(s: f64) -> String {
 fn buttons(ui: &mut Ui, yes: &str, no: &str) -> (bool, bool) {
     ui.add_space(8.0);
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        let n = ui.add_sized([82.0, 26.0], Button::new(no)).clicked();
+        let n = ui.add_sized([112.0, 32.0], Button::new(no)).clicked();
         let f = ui.visuals().selection.bg_fill;
         let c = ui.visuals().selection.stroke.color;
-        (ui.add_sized([82.0, 26.0], Button::new(RichText::new(yes).color(c)).fill(f)).clicked(), n)
+        (ui.add_sized([112.0, 32.0], Button::new(RichText::new(yes).color(c)).fill(f)).clicked(), n)
     })
     .inner
 }
+static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A dialog over the window, or filling it when there is nothing else to show.
 fn modal(id: &'static str, ctx: &Context) -> Modal {
-    Modal::new(Id::unique(id)).frame(Frame::window(&ctx.global_style()).inner_margin(16).corner_radius(8))
+    let m = Modal::new(Id::unique(id));
+    if ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+        return m.backdrop_color(Color32::TRANSPARENT).frame(Frame::NONE.fill(ctx.global_style().visuals.window_fill).inner_margin(16));
+    }
+    m.frame(Frame::window(&ctx.global_style()).inner_margin(24).corner_radius(8))
 }
 fn ok_only(ui: &mut Ui) -> bool {
     ui.add_space(8.0);
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| ui.add_sized([82.0, 26.0], Button::new("OK")).clicked()).inner
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| ui.add_sized([112.0, 32.0], Button::new("OK")).clicked()).inner
 }
 fn path_row(ui: &mut Ui, s: &mut String, pick: impl FnOnce(&Path) -> Option<PathBuf>) {
     ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(s).desired_width(ui.available_width() - 90.0));
+        ui.add(edit(s).desired_width(ui.available_width() - 100.0));
         if ui.button("Browse...").clicked() {
             if let Some(p) = pick(Path::new(&s.clone())) {
                 *s = p.display().to_string();
@@ -1643,8 +1489,14 @@ fn path_row(ui: &mut Ui, s: &mut String, pick: impl FnOnce(&Path) -> Option<Path
         }
     });
 }
+fn edit(s: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(s).margin(Margin::symmetric(9, 6)).align(Align2::LEFT_CENTER)
+}
+fn pull(id: &str) -> ComboBox {
+    ComboBox::from_id_salt(id).icon(|ui, r, _, _| icons::line(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(10.0)), Ic::Down, look::of(ui), true))
+}
 fn combo(ui: &mut Ui, id: &str, v: &mut usize, names: &[&str]) {
-    ComboBox::from_id_salt(id).width(130.0).selected_text(names[(*v).min(names.len() - 1)]).show_ui(ui, |ui| {
+    pull(id).width(150.0).selected_text(names[(*v).min(names.len() - 1)]).show_ui(ui, |ui| {
         for (i, n) in names.iter().enumerate() {
             ui.selectable_value(v, i, *n);
         }
@@ -1697,41 +1549,99 @@ fn with_ext(p: &str, d: &AddDlg) -> String {
     let stem = if one { Path::new(stem).with_file_name(d.files[0].file_name().unwrap_or_default()).display().to_string() } else { stem.to_string() };
     format!("{stem}{}.{}", if ops::one_file(KINDS[d.kind].0) && many { ".tar" } else { "" }, KINDS[d.kind].1)
 }
+/// Copies or moves files, asking before anything is replaced.
 fn transfer(f: &[PathBuf], to: &Path, mv: bool, c: &Ctl) -> r7z_core::Result<Outcome> {
-    fn copy(a: &Path, b: &Path, c: &Ctl) -> r7z_core::Result<()> {
-        c.step(0)?;
-        c.file(&a.display().to_string());
-        if std::fs::symlink_metadata(a)?.is_dir() {
-            std::fs::create_dir(b)?;
-            for e in std::fs::read_dir(a)?.flatten() {
-                copy(&e.path(), &b.join(e.file_name()), c)?;
-            }
-        } else {
-            c.step(std::fs::copy(a, b)?)?;
-        }
-        Ok(())
+    use r7z_core::extract::ExtractUi;
+    struct T<'a> {
+        c: &'a Ctl,
+        mv: bool,
+        all: Option<bool>,
     }
+    impl T<'_> {
+        fn go(&mut self, a: &Path, b: &Path) -> r7z_core::Result<()> {
+            self.c.step(0)?;
+            self.c.file(&a.display().to_string());
+            let m = std::fs::symlink_metadata(a)?;
+            let mut b = b.to_path_buf();
+            let old = std::fs::symlink_metadata(&b).ok();
+            if old.is_none() && self.mv && std::fs::rename(a, &b).is_ok() {
+                return Ok(());
+            }
+            if m.is_dir() {
+                // Folders of the same name grow together.
+                if !old.is_some_and(|o| o.is_dir()) {
+                    std::fs::create_dir(&b)?;
+                }
+                for e in std::fs::read_dir(a)?.flatten() {
+                    match self.go(&e.path(), &b.join(e.file_name())) {
+                        Err(Error::Cancelled) => return Err(Error::Cancelled),
+                        Err(x) => self.c.log(format!("{}: {x}", e.path().display())),
+                        _ => {}
+                    }
+                }
+                if self.mv {
+                    // Stays if something in it was skipped.
+                    let _ = std::fs::remove_dir(a);
+                }
+                return Ok(());
+            }
+            if let Some(o) = old {
+                if o.is_dir() {
+                    return Err(Error::Msg("a folder has this name".into()));
+                }
+                let yes = match self.all {
+                    Some(y) => y,
+                    None => {
+                        let mut e = Entry::file(b.display().to_string(), m.len());
+                        e.mtime = m.modified().ok().map(from_system);
+                        match self.c.clone().overwrite(&b, &e) {
+                            Answer::Yes => true,
+                            Answer::No => false,
+                            Answer::YesAll => *self.all.insert(true),
+                            Answer::NoAll => *self.all.insert(false),
+                            Answer::Rename => {
+                                b = free_name(&b);
+                                true
+                            }
+                            Answer::Quit => return Err(Error::Cancelled),
+                        }
+                    }
+                };
+                if !yes {
+                    return Ok(());
+                }
+            }
+            self.c.step(std::fs::copy(a, &b)?)?;
+            if self.mv {
+                std::fs::remove_file(a)?;
+            }
+            Ok(())
+        }
+    }
+    let mut t = T { c, mv, all: None };
     for p in f {
-        let d = to.join(p.file_name().unwrap_or_default());
-        if d.exists() {
-            c.log(format!("{} already exists", d.display()));
-            continue;
+        let mut d = to.join(p.file_name().unwrap_or_default());
+        if d == *p {
+            if mv {
+                continue;
+            }
+            d = free_name(&d);
         }
         if d.starts_with(p) {
             c.log(format!("{} cannot go into itself", p.display()));
             continue;
         }
-        let r = if mv && std::fs::rename(p, &d).is_ok() {
-            Ok(())
-        } else {
-            // Another drive: copy, then remove the original.
-            copy(p, &d, c).and_then(|_| if mv { Ok(if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }?) } else { Ok(()) })
-        };
-        match r {
+        match t.go(p, &d) {
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => c.log(format!("{}: {e}", p.display())),
             _ => {}
         }
     }
     Ok(Outcome::Done)
+}
+/// "notes - Copy.txt", the way Explorer does it.
+fn free_name(p: &Path) -> PathBuf {
+    let s = |x: Option<&std::ffi::OsStr>| x.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, x) = if p.is_dir() || p.extension().is_none() { (s(p.file_name()), String::new()) } else { (s(p.file_stem()), format!(".{}", s(p.extension()))) };
+    (1..).map(|i| p.with_file_name(if i == 1 { format!("{stem} - Copy{x}") } else { format!("{stem} - Copy ({i}){x}") })).find(|d| !d.exists()).unwrap()
 }

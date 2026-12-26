@@ -3,8 +3,10 @@
 mod app;
 mod icons;
 mod jobs;
+mod look;
 mod ops;
 mod shell;
+mod sys;
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -34,10 +36,10 @@ fn main() -> eframe::Result {
         },
     }
     let small = !matches!(&*verb, "" | "--open");
-    let size = if small { [560.0, match &*verb { "--add" => 600.0, "--hash" => 440.0, _ => 330.0 }] } else { [1020.0, 660.0] };
+    let size = if small { [590.0, match &*verb { "--add" => 600.0, "--hash" => 440.0, _ => 330.0 }] } else { app::window_size() };
     let icon = icons::app_icon(64);
     let o = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([420.0, 260.0]).with_title("r7z").with_icon(egui::IconData { rgba: icon, width: 64, height: 64 }).with_drag_and_drop(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size(if small { [420.0, 260.0] } else { [520.0, 360.0] }).with_decorations(small).with_title("r7z").with_icon(egui::IconData { rgba: icon, width: 64, height: 64 }).with_drag_and_drop(true),
         centered: true,
         ..Default::default()
     };
