@@ -4,6 +4,8 @@
 //! Every case opens a mutated archive and unpacks it to nowhere. Reported are
 //! panics (also those the library would catch), more than 600 MB allocated,
 //! and cases that take over 10 seconds.
+//!
+//! With R7Z_FUZZ_WRITE=1 every case changes an archive of a game instead.
 use r7z_core::arc::*;
 use r7z_core::io::*;
 use r7z_core::{fmt, Error, Result};
@@ -115,6 +117,96 @@ fn mutate(r: &mut Rng, d: &mut Vec<u8>) {
         }
     }
 }
+/// Contents of the files of an archive, as far as they can be read.
+fn read_all(a: &mut dyn Archive) -> HashMap<String, Vec<u8>> {
+    let mut m = HashMap::new();
+    let mut left = 24u64 << 20;
+    for i in 0..a.entries().len().min(400) {
+        let e = a.entries()[i].clone();
+        if e.is_dir || e.size.is_some_and(|n| n > 4 << 20) {
+            continue;
+        }
+        let mut v = vec![];
+        if let Ok(r) = a.stream(i) {
+            if r.take(left.min(4 << 20)).read_to_end(&mut v).is_ok() {
+                left = left.saturating_sub(v.len() as u64);
+                // A name that occurs twice says nothing.
+                if m.insert(e.path.to_lowercase(), v).is_some() {
+                    m.insert(e.path.to_lowercase(), vec![]);
+                }
+            }
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    m
+}
+/// Changes a damaged archive of a game. Whatever could be read before and was
+/// not touched has to be the same afterwards.
+fn case_write(name: &str, d: Vec<u8>, seed: u64, dir: &str) {
+    use r7z_core::update::*;
+    let mut o = OpenOpts::with_password(&"0123456789abcdef".repeat(4));
+    o.name = name.into();
+    let path = std::path::Path::new(dir).join(format!("w-{}-{name}", std::process::id()));
+    std::fs::write(&path, &d).unwrap();
+    let gone = |p: &std::path::Path| { let _ = std::fs::remove_file(p); };
+    let Ok(mut a) = fmt::open_path(&path, &o, None) else { return gone(&path) };
+    let kind = a.kind();
+    if !fmt::is_game(kind) || !a.warnings().is_empty() || a.entries().is_empty() {
+        return gone(&path);
+    }
+    let before = read_all(&mut *a);
+    let mut r = Rng(seed | 1);
+    let n = a.entries().len();
+    let hit = a.entries()[r.below(n)].path.clone();
+    drop(a);
+    let (h, what) = (hit.clone(), r.below(4));
+    let edit = match what {
+        0 => Edit::Delete(Box::new(move |e| e.path == h)),
+        1 => Edit::Rename(Box::new(move |p| (p == h).then(|| format!("{p}x")))),
+        _ => {
+            let mut s = r7z_core::scan::Scan::new();
+            let p = if what == 2 { h } else { "new/file.txt".into() };
+            let b: Vec<u8> = (0..r.below(3000)).map(|_| r.next() as u8 & 15).collect();
+            let f = std::path::Path::new(dir).join(format!("n-{}", std::process::id()));
+            std::fs::write(&f, &b).unwrap();
+            s.items.push(NewItem { e: Entry { path: p, size: Some(b.len() as u64), ..Default::default() }, src: ItemSrc::File(f), was: None });
+            Edit::Merge(s, Actions::ADD, Box::new(|_| true))
+        }
+    };
+    let t = Target { path: path.clone(), kind: kind.into(), opts: WriteOpts { level: [0, 5][r.below(2)], threads: 2, ..Default::default() }, volumes: vec![], sfx: None, open: o.clone(), newest_time: false, work_dir: None };
+    let done = run(&t, edit, &mut Quiet);
+    match done {
+        Err(_) => {
+            let same = std::fs::read(&path).ok().as_ref() == Some(&d);
+            gone(&path);
+            assert!(same, "a failed change left another file");
+        }
+        Ok(_) => {
+            WROTE.fetch_add(1, Relaxed);
+            let b = fmt::open_path(&path, &o, Some(kind));
+            let Ok(mut b) = b else {
+                gone(&path);
+                panic!("{kind} {what}: the result does not open: {}", b.err().unwrap());
+            };
+            let after = read_all(&mut *b);
+            drop(b);
+            gone(&path);
+            let hit = hit.to_lowercase();
+            for (k, v) in &before {
+                if *k != hit && !v.is_empty() && after.len() < 380 && !k.starts_with('(') && after.get(k).map(|v| bare(v)) != Some(bare(v)) {
+                    { println!("  {name}: {k} {} (changed {hit})", v.len()); panic!("{kind} {what}: a file is {} afterwards", if after.contains_key(k) { "different" } else { "missing" }); }
+                }
+            }
+        }
+    }
+}
+/// Some formats do not say where padding begins.
+fn bare(v: &[u8]) -> &[u8] {
+    &v[..v.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1)]
+}
+static WROTE: AtomicUsize = AtomicUsize::new(0);
 /// The other files of the corpus, for formats that come in several.
 static SIBLINGS: std::sync::OnceLock<HashMap<String, Source>> = std::sync::OnceLock::new();
 fn case(name: &str, d: Vec<u8>) {
@@ -211,6 +303,7 @@ fn main() {
         }
         return;
     }
+    let write = std::env::var_os("R7Z_FUZZ_WRITE").is_some();
     let mut seen: HashMap<String, u64> = HashMap::new();
     let t0 = Instant::now();
     let mut n = 0u64;
@@ -219,7 +312,9 @@ fn main() {
         let mut r = Rng((seed << 40 | n).wrapping_mul(0x9E3779B97F4A7C15) | 1);
         let (name, d) = &corpus[r.below(corpus.len())];
         let mut d = d.clone();
-        mutate(&mut r, &mut d);
+        if !std::env::var("R7Z_FUZZ_WRITE").is_ok_and(|v| v == "clean") {
+            mutate(&mut r, &mut d);
+        }
         *cur.lock().unwrap() = (Instant::now(), name.clone(), n);
         std::fs::write(format!("{out}/current-{seed}"), &d).unwrap();
         place.lock().unwrap().clear();
@@ -227,9 +322,9 @@ fn main() {
         PEAK.store(base, Relaxed);
         BIG.store(0, Relaxed);
         let keep = d.clone();
-        let _ = std::panic::catch_unwind(|| case(name, d));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if write { case_write(name, d, r.next(), &out) } else { case(name, d) }));
         let mut what = std::mem::take(&mut *place.lock().unwrap());
-        if what.contains("/registry/") {
+        if what.contains("/registry/") || what.contains("crates/ooz/") {
             what.clear(); // inside a library, where `calm` turns it into an error
         }
         let (peak, big) = (PEAK.load(Relaxed) - base, BIG.load(Relaxed));
@@ -246,5 +341,5 @@ fn main() {
             }
         }
     }
-    println!("{n} cases, {} distinct problems", seen.len());
+    println!("{n} cases, {} changed, {} distinct problems", WROTE.load(Relaxed), seen.len());
 }

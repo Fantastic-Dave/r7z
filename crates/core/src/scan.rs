@@ -135,7 +135,7 @@ impl Scan {
             e.size = Some(t.len() as u64);
         }
         let d = m.is_dir();
-        self.items.push(NewItem { e, src });
+        self.items.push(NewItem { e, src, was: None });
         Some(d)
     }
     fn tree(&mut self, full: &Path, name: &str, o: &ScanOpts, depth: usize) {

@@ -279,6 +279,10 @@ pub trait Ecb: Send + Sync {
             self.block(b);
         }
     }
+    /// The other way. Only AES can do it.
+    fn lock(&self, _d: &mut [u8]) -> Result<()> {
+        Err(Error::Unsupported("writing with this encryption".into()))
+    }
 }
 /// AES-256, repeated (16 times in games before GTA V).
 pub struct Aes {
@@ -291,6 +295,15 @@ impl Aes {
     }
 }
 impl Ecb for Aes {
+    fn lock(&self, d: &mut [u8]) -> Result<()> {
+        use aes::cipher::BlockEncrypt;
+        for b in d.as_chunks_mut::<16>().0 {
+            for _ in 0..self.times {
+                self.c.encrypt_block(GenericArray::from_mut_slice(b));
+            }
+        }
+        Ok(())
+    }
     fn block(&self, b: &mut [u8; 16]) {
         for _ in 0..self.times {
             self.c.decrypt_block(GenericArray::from_mut_slice(b));

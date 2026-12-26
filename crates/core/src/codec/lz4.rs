@@ -632,7 +632,7 @@ fn run255(o: &mut Vec<u8>, mut n: usize) {
     }
     o.push(n as u8);
 }
-fn block(kind: Kind, b: &[u8], depth: u32) -> Vec<u8> {
+pub(crate) fn block(kind: Kind, b: &[u8], depth: u32) -> Vec<u8> {
     let mut o = Vec::with_capacity(b.len() / 2);
     let mut at = 0;
     match kind {

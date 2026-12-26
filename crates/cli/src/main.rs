@@ -218,8 +218,26 @@ fn archive_path(a: &Args, kind: &mut String) -> Result<PathBuf> {
         *kind = f.name.into();
     } else if let Some(f) = fmt::by_ext(&ext).filter(|_| a.sfx.is_none()) {
         *kind = f.name.into();
+        let can: Vec<&str> = fmt::FORMATS.iter().filter(|f| f.write && f.exts.contains(&&*ext)).map(|f| f.name).collect();
+        if can.iter().any(|k| fmt::is_game(k)) {
+            // Several games share an extension; an archive that is there tells.
+            if Path::new(&n).is_file() {
+                *kind = fmt::open_path(Path::new(&n), &open_opts(a), None)?.kind().into();
+            } else if can.len() > 1 {
+                return Err(Error::Msg(format!(".{ext} can be several kinds of archive; choose one with -t: {}", can.join(", "))));
+            } else {
+                *kind = can[0].into();
+            }
+        }
     } else {
         *kind = "7z".into();
+    }
+    // Unity's bundles and some others often have no extension.
+    if !has_ext && a.kind.is_none() && a.sfx.is_none() && a.archive_mode != 's' && Path::new(&n).is_file() {
+        if let Some(k) = fmt::open_path(Path::new(&n), &open_opts(a), None).ok().map(|x| x.kind()).filter(|k| fmt::is_game(k)) {
+            *kind = k.into();
+            return Ok(PathBuf::from(n));
+        }
     }
     if !fmt::FORMATS.iter().any(|f| f.name == *kind && f.write) {
         return Err(Error::Unsupported(format!("creating {kind} archives")));
@@ -245,7 +263,7 @@ fn write_opts(a: &Args, kind: &str) -> Result<WriteOpts> {
     a.apply_method(&mut o, kind)?;
     if let Some(p) = &a.password {
         o.password = Some(if p.is_empty() { ask_password(true).ok_or(Error::Cancelled)? } else { p.clone() });
-        if !matches!(kind, "7z" | "zip") {
+        if !matches!(kind, "7z" | "zip" | "UnrealPak" | "Rpf") {
             return Err(Error::Msg(format!("{kind} archives cannot be encrypted; use 7z or zip")));
         }
     }
@@ -293,7 +311,7 @@ fn add(a: &Args) -> Result<i32> {
     if let Some(n) = &a.stdin {
         let name = if n.is_empty() { path.file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { n.clone() };
         let e = Entry { path: name, mtime: Some(now()), attrib: Some(ATTR_ARCHIVE), mode: if cfg!(unix) { Some(0o100644) } else { None }, ..Default::default() };
-        scan.items.push(NewItem { e, src: ItemSrc::Stdin });
+        scan.items.push(NewItem { e, src: ItemSrc::Stdin, was: None });
     } else {
         outln!("\nScanning the drive:");
         let so = scan_opts(a);
@@ -356,7 +374,7 @@ fn add(a: &Args) -> Result<i32> {
             p.done = 0;
             let e = Entry { path: format!("{base}.tar"), size: Some(size), mtime: Some(now()), ..Default::default() };
             let mut w = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?);
-            fmt::create(&kind, vec![NewItem { e, src: ItemSrc::File(t.clone()) }], None, &o, &mut w, &mut p)
+            fmt::create(&kind, vec![NewItem { e, src: ItemSrc::File(t.clone()), was: None }], None, &o, &mut w, &mut p)
         })();
         drop(td);
         clear_line();
@@ -412,7 +430,10 @@ fn delete(a: &Args) -> Result<i32> {
         return Err(Error::Msg(format!("{}: file not found", path.display())));
     }
     kind = fmt::open_path(&path, &open_opts(a), None)?.kind().into();
-    let pats: Vec<Pattern> = a.files.iter().map(|f| a.pattern(f)).collect();
+    let mut pats: Vec<Pattern> = a.files.iter().map(|f| a.pattern(f)).collect();
+    if fmt::is_game(&kind) {
+        pats.iter_mut().for_each(|p| p.nocase = true);
+    }
     if pats.is_empty() {
         return Err(Error::Msg("Command line error: nothing to delete was named".into()));
     }
@@ -444,12 +465,21 @@ fn rename(a: &Args) -> Result<i32> {
     kind = fmt::open_path(&path, &open_opts(a), None)?.kind().into();
     let pairs: Vec<(String, String)> = a.files.chunks(2).map(|c| (c[0].trim_end_matches('/').to_string(), c[1].trim_end_matches('/').to_string())).collect();
     let o = write_opts(a, &kind)?;
+    let game = fmt::is_game(&kind);
     let mut p = CliProgress { bar: Bar::new(a), total: 0, done: 0, warns: vec![], files: 0, strict: false };
     let t = target(a, path, kind, o)?;
     outln!("\nUpdating archive: {}\n", t.path.display());
     let s = r7z_core::update::run(
         &t,
-        Edit::Rename(Box::new(move |n| pairs.iter().find_map(|(x, y)| if n == x { Some(y.clone()) } else { n.strip_prefix(&format!("{x}/")).map(|r| format!("{y}/{r}")) }))),
+        Edit::Rename(Box::new(move |n| {
+            // Games do not tell capitals from small letters.
+            let is = |a: &str, b: &str| a == b || game && a.eq_ignore_ascii_case(b);
+            pairs.iter().find_map(|(x, y)| match n.split_at_checked(x.len())? {
+                (a, "") if is(a, x) => Some(y.clone()),
+                (a, r) if is(a, x) && r.starts_with('/') => Some(format!("{y}{r}")),
+                _ => None,
+            })
+        })),
         &mut p,
     );
     clear_line();

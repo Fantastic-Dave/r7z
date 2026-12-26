@@ -298,6 +298,13 @@ struct Pak {
     key: OnceLock<std::result::Result<Arc<dyn Ecb>, String>>,
     o: OpenOpts,
     props: Vec<(String, String)>,
+    /// For writing: mount point, footer's key ID, whether the index is
+    /// encrypted, seed of the path hashes, files a patch deletes.
+    mount: String,
+    guid: [u8; 16],
+    locked: bool,
+    seed: u64,
+    gone: Vec<String>,
 }
 /// Decrypted (or plain) copy of a part of the archive.
 fn index_part(s: &Source, at: u64, len: u64, k: &Option<Arc<dyn Ecb>>) -> Result<Vec<u8>> {
@@ -342,6 +349,7 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let mut c = Cur(&d);
     let mount = c.str()?;
     let mut list: Vec<(String, Item)> = vec![];
+    let (mut seed, mut gone) = (0, vec![]);
     if f.version < 10 {
         let n = c.count(4 + 48)?;
         for _ in 0..n {
@@ -350,7 +358,7 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
     } else {
         let n = c.u32()?;
-        c.u64()?; // seed of the path hashes
+        seed = c.u64()?;
         if c.u32()? != 0 {
             c.take(36)?; // table of path hashes
         }
@@ -387,6 +395,8 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                         let name = c.str()?;
                         if let Some(i) = one(c.u32()? as i32)? {
                             list.push((format!("{dir}/{name}"), i));
+                        } else if gone.len() < d.len() {
+                            gone.push(format!("{}{name}", dir.trim_start_matches('/')));
                         }
                     }
                 }
@@ -415,6 +425,7 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let mut recs = vec![];
     for (name, i) in list {
         if i.flags & 2 != 0 {
+            gone.push(name);
             continue; // a patch deletes this file
         }
         let e = files.add(&format!("{base}/{name}"), i.size, Arc::new(vec![]));
@@ -426,7 +437,7 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         recs.push(i);
     }
-    let mut props = vec![("Version".into(), f.version.to_string()), ("Mount point".into(), mount)];
+    let mut props = vec![("Version".into(), f.version.to_string()), ("Mount point".into(), mount.clone())];
     if f.locked {
         props.push(("Encryption".into(), "AES-256 (index)".into()));
     }
@@ -440,7 +451,7 @@ pub fn open_pak(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if let Some(k) = key {
         let _ = cell.set(Ok(k));
     }
-    Ok(Box::new(Pak { src: s, items: files.a.items, recs, ver, methods, key: cell, o: o.clone(), props }))
+    Ok(Box::new(Pak { src: s, items: files.a.items, recs, ver, methods, key: cell, o: o.clone(), props, mount, guid: f.guid, locked: f.locked, seed, gone }))
 }
 /// The mount point as a folder inside the archive: without the way up.
 fn root(m: &str) -> String {
@@ -835,4 +846,316 @@ mod tests {
         assert_eq!(super::key(" AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= "), Some(k));
         assert_eq!(super::key("password"), None);
     }
+}
+
+// ----------------------------------------------------------------- writing
+
+use super::write::{each, zlib, File, Out};
+
+fn string(s: &str) -> Vec<u8> {
+    if s.is_ascii() {
+        [&(s.len() as u32 + 1).to_le_bytes(), s.as_bytes(), &[0]].concat()
+    } else {
+        let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
+        [&(-(w.len() as i32)).to_le_bytes()[..], &w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>()].concat()
+    }
+}
+impl Ver {
+    /// The record as the index has it, or before the data.
+    fn put(self, i: &Item, index: bool) -> Vec<u8> {
+        let mut b = if index { i.at } else { 0 }.to_le_bytes().to_vec();
+        b.extend(i.packed.to_le_bytes());
+        b.extend(i.size.to_le_bytes());
+        if self.small {
+            b.push(i.method as u8);
+        } else {
+            b.extend(i.method.to_le_bytes());
+        }
+        if self.n < 2 {
+            b.extend(i.time.to_le_bytes());
+        }
+        b.extend(i.hash.unwrap_or_default());
+        if self.n >= 3 {
+            if i.method != 0 {
+                b.extend((i.blocks.len() as u32).to_le_bytes());
+                let from = if self.n < 5 { i.at } else { 0 };
+                for x in &i.blocks {
+                    b.extend((x.0 + from).to_le_bytes());
+                    b.extend((x.1 + from).to_le_bytes());
+                }
+            }
+            b.push(i.flags);
+            b.extend(i.block.to_le_bytes());
+        }
+        b
+    }
+    fn put_small(self, i: &Item) -> Result<Vec<u8>> {
+        let k = if i.block & 0x7ff == 0 && i.block >> 11 < 63 { i.block >> 11 } else { 63 };
+        let n = if i.method != 0 { i.blocks.len() as u32 } else { 0 };
+        if n > 0xffff {
+            return msg("a file has too many blocks for this version");
+        }
+        let fit = |v: u64| (v <= u32::MAX as u64) as u32;
+        let mut b = (k | n << 6 | (i.flags as u32 & 1) << 22 | i.method << 23 | fit(i.packed) << 29 | fit(i.size) << 30 | fit(i.at) << 31).to_le_bytes().to_vec();
+        if k == 63 {
+            b.extend(i.block.to_le_bytes());
+        }
+        let mut num = |v: u64| b.extend(&v.to_le_bytes()[..if fit(v) == 1 { 4 } else { 8 }]);
+        num(i.at);
+        num(i.size);
+        if i.method != 0 {
+            num(i.packed);
+            if n > 1 || i.flags & 1 != 0 {
+                for x in &i.blocks {
+                    b.extend(((x.1 - x.0) as u32).to_le_bytes());
+                }
+            }
+        }
+        Ok(b)
+    }
+}
+pub(super) fn write(o: &mut Out, v: Vec<File>) -> Result<()> {
+    let old = o.old.and_then(|a| a.as_any().downcast_ref::<Pak>());
+    let n = o.version(old.map(|p| p.ver.n), 11, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])?;
+    let same = old.filter(|p| p.ver.n == n);
+    let ver = Ver { n, small: same.is_some_and(|p| p.ver.small) };
+    // The key: the archive's own, or the password.
+    let key: Option<Arc<dyn Ecb>> = match (old, &o.o.password) {
+        (Some(p), _) if p.locked || p.recs.iter().any(|r| r.flags & 1 != 0) => Some(p.key()?),
+        (_, Some(p)) => Some(Arc::new(Aes::new(&self::key(p).ok_or_else(|| Error::Msg("an Unreal key is 64 hexadecimal digits, or Base64".into()))?, 1)?)),
+        _ => None,
+    };
+    if key.is_some() && n < 3 {
+        return msg("encryption needs version 3 or later");
+    }
+    let lock_index = n >= 4 && old.map_or(key.is_some(), |p| p.locked);
+    let lock_files = old.map_or(key.is_some(), |p| p.recs.iter().any(|r| r.flags & 1 != 0));
+    let mut mount = o.o.get("mount").map(String::from).or(old.map(|p| p.mount.clone())).unwrap_or("../../../".into()).replace('\\', "/");
+    if !mount.ends_with('/') {
+        mount.push('/');
+    }
+    let mut top = root(&mount);
+    if o.o.get("mount").is_some() && old.is_none() {
+        // The files are named from the mount point on.
+        top.clear();
+    } else if !top.is_empty() {
+        top.push('/');
+        if !v.iter().all(|f| f.path.starts_with(&top)) {
+            mount = "../../../".into();
+            top.clear();
+        }
+    }
+    let mut methods: Vec<String> = match same {
+        Some(p) => p.methods.clone(),
+        None if n < 8 => ["Zlib", "Gzip", "Oodle"].map(String::from).to_vec(),
+        None => vec![],
+    };
+    let slots = if ver.small { 4 } else { 5 };
+    let mut zip = 0;
+    if o.pack() {
+        zip = match methods.iter().position(|m| m.eq_ignore_ascii_case("zlib")) {
+            Some(i) => i as u32 + 1,
+            None => {
+                let i = methods.iter().position(|m| m.is_empty()).unwrap_or(methods.len());
+                if i < slots {
+                    methods.resize(methods.len().max(i + 1), String::new());
+                    methods[i] = "Zlib".into();
+                    i as u32 + 1
+                } else {
+                    0
+                }
+            }
+        };
+    }
+    let mut list: Vec<(String, Item)> = vec![];
+    for f in &v {
+        let name = f.path[top.len()..].to_string();
+        let kept = f.kept.and_then(|k| Some((same?, &same?.recs[k])));
+        let mut i = Item { at: o.at, ..Default::default() };
+        if let Some((p, r)) = kept {
+            o.p.start(&f.path);
+            let head = ver.record(r);
+            let h = p.src.upto(r.at, head.min(1 << 21) as usize)?;
+            let own = ver.item(&mut Cur(&h)).ok().and_then(|o| o.hash);
+            i = Item { at: o.at, hash: r.hash.or(own), ..r.clone() };
+            let len = match r.blocks.iter().map(|b| b.1).max() {
+                Some(e) if r.method != 0 => e.saturating_sub(head),
+                _ => r.packed,
+            };
+            let len = if r.flags & 1 != 0 { len.next_multiple_of(16) } else { len };
+            o.put(&ver.put(&i, false))?;
+            o.copy(&section(&p.src, r.at + head, len))?;
+            list.push((name, i));
+            continue;
+        }
+        let lock = key.as_ref().filter(|_| lock_files);
+        i.flags = lock.is_some() as u8;
+        i.time = if n < 2 { f.e.mtime.map_or(0, |t| t + 504_911_232_000_000_000) } else { 0 };
+        let mut sha = Sha1::new();
+        let packs = zip > 0 && n >= 3 && f.e.size.unwrap_or(0) > 0;
+        let d = if packs || lock.is_some() { Some(o.load(f)?) } else { None };
+        let mut z = vec![];
+        if let Some(d) = d.as_ref().filter(|d| packs && !d.is_empty()) {
+            i.block = 1 << 16;
+            let c: Vec<&[u8]> = d.chunks(1 << 16).collect();
+            let level = o.o.level;
+            z = each(&c, if d.len() > 1 << 18 { o.o.threads } else { 1 }, |c| zlib(c, level))?;
+            if z.iter().map(|z| z.len()).sum::<usize>() >= d.len() || z.len() > 0xffff {
+                z.clear();
+                i.block = 0;
+            }
+        }
+        if !z.is_empty() {
+            let d = d.unwrap_or_default();
+            i.method = zip;
+            i.size = d.len() as u64;
+            i.blocks = vec![(0, 0); z.len()];
+            let mut p = ver.record(&i);
+            for (b, z) in i.blocks.iter_mut().zip(&mut z) {
+                *b = (p, p + z.len() as u64);
+                if let Some(k) = lock {
+                    z.resize(z.len().next_multiple_of(16), 0);
+                    k.lock(z)?;
+                }
+                p += z.len() as u64;
+                sha.update(&z);
+            }
+            i.packed = z.iter().map(|z| z.len() as u64).sum();
+            i.hash = Some(sha.finalize().into());
+            o.put(&ver.put(&i, false))?;
+            for z in z {
+                o.put(&z)?;
+            }
+        } else if let Some(mut d) = d {
+            i.size = d.len() as u64;
+            i.packed = i.size;
+            if let Some(k) = lock {
+                d.resize(d.len().next_multiple_of(16), 0);
+                k.lock(&mut d)?;
+            }
+            // Padding is not part of the checksum.
+            i.hash = Some(Sha1::digest(&d[..i.size as usize]).into());
+            o.put(&ver.put(&i, false))?;
+            o.put(&d)?;
+        } else {
+            let at = o.at;
+            o.zeros(ver.record(&i))?;
+            i.size = o.store(f, &mut |b| sha.update(b))?;
+            i.packed = i.size;
+            i.hash = Some(sha.finalize().into());
+            o.patch(at, &ver.put(&i, false))?;
+        }
+        list.push((name, i));
+    }
+    let gone: Vec<String> = same.map_or(vec![], |p| p.gone.clone()).into_iter().filter(|g| !list.iter().any(|l| l.0.eq_ignore_ascii_case(g))).collect();
+    list.sort_by(|a, b| a.0.cmp(&b.0));
+    let at = o.at;
+    let shut = |d: &mut Vec<u8>| -> Result<[u8; 20]> {
+        let pad = if lock_index { d.len().next_multiple_of(16) } else { d.len() };
+        d.resize(pad, 0);
+        let h = Sha1::digest(&d).into();
+        if let Some(k) = key.as_ref().filter(|_| lock_index) {
+            k.lock(d)?;
+        }
+        Ok(h)
+    };
+    let mut ix = string(&mount);
+    let mut rest: Vec<Vec<u8>> = vec![];
+    if n < 10 {
+        ix.extend((list.len() as u32 + gone.len() as u32).to_le_bytes());
+        for (name, i) in &list {
+            ix.extend(string(name));
+            ix.extend(ver.put(i, true));
+        }
+        for name in &gone {
+            ix.extend(string(name));
+            ix.extend(ver.put(&Item { flags: 2, ..Default::default() }, true));
+        }
+    } else {
+        let seed = same.map_or(0, |p| p.seed);
+        ix.extend((list.len() as u32).to_le_bytes());
+        ix.extend(seed.to_le_bytes());
+        let (mut small, mut places) = (vec![], vec![]);
+        for (_, i) in &list {
+            places.push(small.len() as u32);
+            small.extend(ver.put_small(i)?);
+        }
+        // Version 10 had a mistake in its hashes; it is content without them.
+        let mut hashes = (list.len() as u32 + gone.len() as u32).to_le_bytes().to_vec();
+        let fnv = |s: &str| s.to_lowercase().encode_utf16().flat_map(|w| w.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325u64.wrapping_add(seed), |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        let mut dirs: std::collections::BTreeMap<String, Vec<(&str, u32)>> = Default::default();
+        dirs.insert("/".into(), vec![]);
+        for (name, at) in list.iter().map(|l| &l.0).zip(&places).chain(gone.iter().map(|g| (g, &0x8000_0000))) {
+            hashes.extend(fnv(name).to_le_bytes());
+            hashes.extend(at.to_le_bytes());
+            let mut from = 0;
+            while let Some(i) = name[from..].find('/') {
+                from += i + 1;
+                dirs.entry(name[..from].into()).or_default();
+            }
+            let dir = if from == 0 { "/" } else { &name[..from] };
+            dirs.entry(dir.into()).or_default().push((&name[from..], *at));
+        }
+        hashes.extend([0; 4]);
+        let mut tree = (dirs.len() as u32).to_le_bytes().to_vec();
+        for (d, f) in &dirs {
+            tree.extend(string(d));
+            tree.extend((f.len() as u32).to_le_bytes());
+            for (name, at) in f {
+                tree.extend(string(name));
+                tree.extend(at.to_le_bytes());
+            }
+        }
+        let own = ix.len() + if n > 10 { 40 } else { 4 } + 40 + 4 + small.len() + 4;
+        let mut p = at + if lock_index { own.next_multiple_of(16) } else { own } as u64;
+        if n > 10 {
+            let h = shut(&mut hashes)?;
+            ix.extend(1u32.to_le_bytes());
+            ix.extend(p.to_le_bytes());
+            ix.extend((hashes.len() as u64).to_le_bytes());
+            ix.extend(h);
+            p += hashes.len() as u64;
+            rest.push(hashes);
+        } else {
+            ix.extend([0; 4]);
+        }
+        let h = shut(&mut tree)?;
+        ix.extend(1u32.to_le_bytes());
+        ix.extend(p.to_le_bytes());
+        ix.extend((tree.len() as u64).to_le_bytes());
+        ix.extend(h);
+        rest.push(tree);
+        ix.extend((small.len() as u32).to_le_bytes());
+        ix.extend(small);
+        ix.extend([0; 4]);
+    }
+    let hash = shut(&mut ix)?;
+    o.put(&ix)?;
+    for r in rest {
+        o.put(&r)?;
+    }
+    let mut f = vec![];
+    if n >= 7 {
+        f.extend(same.map_or([0; 16], |p| p.guid));
+    }
+    if n >= 4 {
+        f.push(lock_index as u8);
+    }
+    f.extend(MAGIC.to_le_bytes());
+    f.extend(n.to_le_bytes());
+    f.extend(at.to_le_bytes());
+    f.extend((ix.len() as u64).to_le_bytes());
+    f.extend(hash);
+    if n == 9 {
+        f.push(0);
+    }
+    if n >= 8 {
+        methods.resize(slots, String::new());
+        for m in methods {
+            let mut b = m.into_bytes();
+            b.resize(32, 0);
+            f.extend(b);
+        }
+    }
+    o.put(&f)
 }

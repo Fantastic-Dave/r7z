@@ -34,6 +34,12 @@ impl Files {
         self.a.add(Entry::file(n, size), Some(s));
         self.a.items.last_mut().unwrap()
     }
+    /// How the last item is stored, for writing the archive anew.
+    pub fn raw(&mut self, src: Source, code: u64, x: &[u8]) {
+        let i = self.a.items.len() - 1;
+        let size = self.a.items[i].size.unwrap_or(0);
+        self.a.raw.insert(i, Raw { src, size, code, x: x.to_vec() });
+    }
 }
 /// How to get at an item that is not simply a range of the archive.
 pub type Opener = Box<dyn Fn() -> Result<Rd> + Send + Sync>;
@@ -117,11 +123,13 @@ pub fn open_wad(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let mut f = Files::new("Wad");
+    f.a.head = h[..4].to_vec();
     for e in table(&s, at, n, each)?.chunks(each as usize) {
         let (o, l) = (le32(e, 0) as u64, le32(e, 4) as u64);
         let name = text(cstr(if quake { &e[16..32] } else { &e[8..16] })).replace(['\\', '/'], "_");
         let l = if l == 0 { 0 } else { l };
         f.add(if name.is_empty() { "_" } else { &name }, l, section(&s, if l == 0 { 0 } else { o }, l));
+        f.raw(section(&s, if l == 0 { 0 } else { o }, l), 0, e);
     }
     f.a.done()
 }
@@ -149,6 +157,7 @@ pub fn open_img(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     for e in table(&s, 8, le32(&h, 4) as u64, 32)?.chunks(32) {
         let l = if le16(e, 6) != 0 { le16(e, 6) } else { le16(e, 4) } as u64 * 2048;
         f.add(&text(cstr(&e[8..32])), l, section(&s, le32(e, 0) as u64 * 2048, l));
+        f.raw(section(&s, le32(e, 0) as u64 * 2048, l), 0, e);
     }
     f.a.done()
 }
@@ -174,6 +183,7 @@ pub fn open_pck(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let n = le32(&s.get(p, 4)?, 0) as u64;
     p += 4;
     let mut f = Files::new("Pck");
+    f.a.head = h[..88].to_vec();
     let tail = if v > 1 { 36 } else { 32 };
     if n * tail > s.len() {
         return Err(dat("Godot package"));
@@ -192,6 +202,7 @@ pub fn open_pck(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let (o, z) = (le64(&b, l).saturating_add(base), le64(&b, l + 8));
         let enc = v > 1 && le32(&b, l + 32) & 1 != 0;
         f.add(name.trim_start_matches("res://").trim_start_matches("user://"), z, section(&s, o, z)).encrypted = enc;
+        f.raw(section(&s, o, z), 0, &b);
     }
     f.a.done()
 }
@@ -214,6 +225,7 @@ pub fn open_vpk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     };
     let mut vols: std::collections::HashMap<u16, Option<Source>> = Default::default();
     let mut f = Files::new("Vpk");
+    f.a.head = h[..8].to_vec();
     let mut missing = false;
     loop {
         let ext = word(&t, &mut p)?;
@@ -244,7 +256,9 @@ pub fn open_vpk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 }
                 let path = format!("{}/{name}{}", dir.trim(), if ext == " " { String::new() } else { format!(".{ext}") });
                 let crc = le32(e, 0);
+                let far = v.get(1).cloned().unwrap_or_else(|| Arc::new(vec![]));
                 f.add(&path, pre as u64 + len, Concat::new(v)).crc = Some(crc);
+                f.raw(far, k as u64, &t[p - 18 - pre..p]);
             }
         }
     }
@@ -311,6 +325,7 @@ pub fn open_bsa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         let t = table(&s, 12, ho, 1)?;
         let data = 12 + ho + n * 8;
+        f.a.head = h[..12].to_vec();
         let names = t.get(n as usize * 12..).ok_or_else(|| dat("BSA"))?;
         for i in 0..n as usize {
             let (l, o) = (le32(&t, i * 8) as u64, le32(&t, i * 8 + 4) as u64);
@@ -323,6 +338,7 @@ pub fn open_bsa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if &h[..4] != b"BSA\0" || !(103..=105).contains(&v) {
         return Err(Error::NotArchive);
     }
+    f.a.head = h.clone();
     let (fl, nd, nf) = (le32(&h, 12), le32(&h, 16) as u64, le32(&h, 20) as u64);
     let each = if v == 105 { 24 } else { 16 };
     let dirs = table(&s, le32(&h, 8) as u64, nd, each)?;
@@ -366,8 +382,10 @@ pub fn open_bsa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             let size = le32(&s.get(at, 4)?, 0) as u64;
             let e = f.add(&path, size, Packed::new(&s, at + 4, l.saturating_sub(4), size, v == 105));
             (e.packed, e.method) = (Some(l), if v == 105 { "LZ4" } else { "Deflate" }.into());
+            f.raw(section(&s, at, l), 1, &hash.to_le_bytes());
         } else {
             f.add(&path, l, section(&s, at, l));
+            f.raw(section(&s, at, l), 0, &hash.to_le_bytes());
         }
     }
     f.a.done()
@@ -400,6 +418,7 @@ pub fn open_ba2(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
     }
     let mut f = Files::new("Ba2");
+    f.a.head = s.get(0, p as usize)?;
     for i in 0..n as usize {
         let name = names.get(i).cloned().unwrap_or_else(|| format!("{i:06}"));
         if &h[8..12] == b"GNRL" {
@@ -412,6 +431,7 @@ pub fn open_ba2(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 let x = f.add(&name, l, Packed::new(&s, o, z, l, lz));
                 (x.packed, x.method) = (Some(z), if lz { "LZ4" } else { "Deflate" }.into());
             }
+            f.raw(section(&s, o, if z == 0 { l } else { z }), z, &e);
             continue;
         }
         if !matches!(&h[8..12], b"DX10") {
@@ -420,6 +440,7 @@ pub fn open_ba2(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         // Textures: parts of a DDS file, whose header is made up.
         let e = s.get(p, 24)?;
         p += 24;
+        let rec = s.get(p - 24, 24 + e[13] as usize * 24)?;
         let mut v: Vec<Source> = vec![Arc::new(dds(le16(&e, 16) as u32, le16(&e, 18) as u32, e[20], e[21], e[22]))];
         let (mut size, mut packed) = (148, 0);
         for _ in 0..e[13] {
@@ -431,6 +452,7 @@ pub fn open_ba2(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             packed += if z == 0 { l } else { z };
         }
         f.add(&name, size, Concat::new(v)).packed = Some(packed);
+        f.raw(s.clone(), 0, &rec);
     }
     f.a.done()
 }

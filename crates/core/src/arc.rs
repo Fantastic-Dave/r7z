@@ -180,10 +180,24 @@ pub struct Ranges {
     pub data: Vec<Option<Source>>,
     pub props: Vec<(String, String)>,
     pub main: Option<usize>,
+    /// Items as they are stored, for those formats that can be written.
+    pub raw: std::collections::HashMap<usize, Raw>,
+    /// What a new version of the archive takes over from this one.
+    pub head: Vec<u8>,
+}
+/// An item in its stored form.
+#[derive(Clone)]
+pub struct Raw {
+    pub src: Source,
+    pub size: u64,
+    /// The format's own number for the compression, or flags.
+    pub code: u64,
+    /// The item's record, or what else is worth keeping.
+    pub x: Vec<u8>,
 }
 impl Ranges {
     pub fn new(kind: &'static str) -> Self {
-        Ranges { kind, items: vec![], data: vec![], props: vec![], main: None }
+        Ranges { kind, items: vec![], data: vec![], props: vec![], main: None, raw: Default::default(), head: vec![] }
     }
     pub fn add(&mut self, e: Entry, s: Option<Source>) {
         self.items.push(e);
@@ -237,6 +251,8 @@ pub enum ItemSrc {
 pub struct NewItem {
     pub e: Entry,
     pub src: ItemSrc,
+    /// The item of the old archive whose place this one takes.
+    pub was: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -272,6 +288,13 @@ pub struct WriteOpts {
     /// Name to record inside gzip.
     pub inner_name: String,
     pub check: String,
+    /// Settings that only one format knows, such as its version.
+    pub extra: Vec<(String, String)>,
+}
+impl WriteOpts {
+    pub fn get(&self, k: &str) -> Option<&str> {
+        self.extra.iter().rev().find(|x| x.0 == k).map(|x| &*x.1)
+    }
 }
 impl Default for WriteOpts {
     fn default() -> Self {
@@ -296,6 +319,7 @@ impl Default for WriteOpts {
             comment: None,
             inner_name: String::new(),
             check: "CRC64".into(),
+            extra: vec![],
         }
     }
 }

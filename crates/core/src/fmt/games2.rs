@@ -57,11 +57,15 @@ pub fn open_fallout(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             let (size, len, at) = (le32(r, 1) as u64, le32(r, 5) as u64, le32(r, 9) as u64);
             if r[0] & 1 == 0 {
                 m.plain(&text(name), part(&s, at, size));
+                m.f.raw(part(&s, at, size), 0, r);
             } else {
+                let src = part(&s, at, len);
                 let s = s.clone();
                 m.packed(&text(name), size, len, "Deflate", Box::new(move || Ok(zlib(&s, at, len))));
+                m.f.raw(src, 1, r);
             }
         }
+        m.f.a.head = b"2".to_vec();
         m.f.a.props.push(("Version".into(), "Fallout 2".into()));
         return m.done();
     }
@@ -99,12 +103,16 @@ pub fn open_fallout(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             let name = if d == "." { name } else { format!("{d}/{name}") };
             if be32(&e, 0) & 0x40 == 0 || len == 0 {
                 m.plain(&name, part(&s, at, size));
+                m.f.raw(part(&s, at, size), 0, &e);
             } else {
+                let src = part(&s, at, len);
                 let s = s.clone();
                 m.packed(&name, size, len, "LZSS", Box::new(move || bytes(mpq::fallout(&whole(&s, at, len, size)?, size as usize)?)));
+                m.f.raw(src, 1, &e);
             }
         }
     }
+    m.f.a.head = b"1".to_vec();
     m.f.a.props.push(("Version".into(), "Fallout 1".into()));
     m.done()
 }
@@ -277,6 +285,15 @@ fn pickle(d: &[u8]) -> Result<Val> {
 pub fn is_rpa(h: &[u8]) -> bool {
     h.starts_with(b"RPA-2.0 ") || h.starts_with(b"RPA-3.0 ") || h.starts_with(b"RPA-3.2 ")
 }
+/// What the numbers in the index are combined with.
+pub(super) fn rpa_key(w: &[impl AsRef<str>]) -> Result<u64> {
+    let from = match w[0].as_ref() {
+        "RPA-2.0" => return Ok(0),
+        "RPA-3.2" => 3,
+        _ => 2,
+    };
+    w.iter().take(16).skip(from).try_fold(0, |k, x| Ok(k ^ u64::from_str_radix(x.as_ref(), 16).map_err(|_| dat("Ren'Py header"))?))
+}
 pub fn open_rpa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = s.upto(0, 256)?;
     if !is_rpa(&h) {
@@ -284,17 +301,8 @@ pub fn open_rpa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     }
     let l = text(h.split(|b| *b == b'\n').next().unwrap_or(b""));
     let w: Vec<&str> = l.split_whitespace().collect();
-    let num = |i: usize| w.get(i).and_then(|x| u64::from_str_radix(x, 16).ok()).ok_or_else(|| dat("Ren'Py header"));
-    let at = num(1)?;
-    let keys = match w[0] {
-        "RPA-2.0" => 2..2,
-        "RPA-3.2" => 3..w.len().min(16),
-        _ => 2..w.len().min(16),
-    };
-    let mut key = 0;
-    for i in keys {
-        key ^= num(i)?;
-    }
+    let at = w.get(1).and_then(|x| u64::from_str_radix(x, 16).ok()).ok_or_else(|| dat("Ren'Py header"))?;
+    let key = rpa_key(&w)?;
     let mut d = vec![];
     zlib(&s, at, s.len().saturating_sub(at)).take(256 << 20).read_to_end(&mut d)?;
     let Val::List(top) = pickle(&d)? else { return Err(dat("Ren'Py index")) };
@@ -322,13 +330,15 @@ pub fn open_rpa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         m.plain(&text(name), if v.len() == 1 { v.remove(0) } else { Concat::new(v) });
     }
+    m.f.a.head = l.trim_end().as_bytes().to_vec();
     m.f.a.props.push(("Version".into(), w[0][4..].into()));
     m.done()
 }
 
 // --------------------------------------------------------------- RPG Maker
 
-fn step(k: u32) -> u32 {
+pub(super) use step as rgss_step;
+pub(super) fn step(k: u32) -> u32 {
     k.wrapping_mul(7).wrapping_add(3)
 }
 /// The key after `n` steps.
@@ -375,6 +385,7 @@ pub fn open_rgss(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let mut m = Mixed::new("RpgMaker");
+    m.f.a.head = h.clone();
     let add = |m: &mut Mixed, name: &[u8], at: u64, len: u64, key: u32| {
         m.plain(&text(name), Arc::new(Rgss { src: part(&s, at, len), key })).encrypted = true;
     };
@@ -431,7 +442,7 @@ pub fn is_gamemaker(h: &[u8]) -> bool {
     h.starts_with(b"FORM") && h.len() > 16 && matches!(&h[8..12], b"GEN8" | b"AUDO")
 }
 /// Parts of a data file: name, place, length.
-fn chunks(s: &Source) -> Result<Vec<([u8; 4], u64, u64)>> {
+pub(super) fn chunks(s: &Source) -> Result<Vec<([u8; 4], u64, u64)>> {
     let mut v = vec![];
     let mut p = 8;
     while p + 8 <= s.len() && v.len() < 1000 {
@@ -478,6 +489,11 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let mut m = Mixed::new("GameMaker");
+    // For writing: what it is, where it is pointed to, where it lies.
+    let note = |m: &mut Mixed, kind: u8, ptr: u64, at: u64, len: u64| {
+        let x = [&[kind][..], &ptr.to_le_bytes(), &at.to_le_bytes(), &len.to_le_bytes()].concat();
+        m.f.raw(s.clone(), 0, &x);
+    };
     // Other sound groups lie in files of their own, their names do not.
     let g = o.name.to_lowercase().strip_prefix("audiogroup").and_then(|n| n.split('.').next()?.parse().ok()).unwrap_or(0);
     let names = if g == 0 { sounds(&s, 0) } else { ["data.win", "game.unx", "game.ios", "game.droid"].iter().find_map(|n| (o.volumes)(n)).map_or(Ok(HashMap::new()), |d| sounds(&d, g)) }.unwrap_or_default();
@@ -491,7 +507,8 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 for (i, p) in l.iter().enumerate() {
                     let k = l.get(i + 1).map_or(40, |n| n.saturating_sub(*p)).clamp(8, 64);
                     let e = s.upto(*p, k as usize)?;
-                    let at = e.chunks_exact(4).map(|w| le32(w, 0) as u64).filter(|p| *p > at && *p < at + len).find_map(|p| {
+                    let rec = *p;
+                    let at = e.chunks_exact(4).enumerate().map(|(i, w)| (rec + i as u64 * 4, le32(w, 0) as u64)).filter(|p| p.1 > at && p.1 < at + len).find_map(|(from, p)| {
                         let h = s.upto(p, 4).ok()?;
                         let x = match h[..] {
                             [0x89, b'P', b'N', b'G'] => "png",
@@ -499,7 +516,7 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                             [b'2', b'z', b'o', b'q'] => "gmqoi.bz2",
                             _ => return None,
                         };
-                        Some((p, x))
+                        Some((p, x, from))
                     });
                     v.push(at);
                 }
@@ -507,7 +524,7 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 ends.sort();
                 ends.push(at + len);
                 for (i, x) in v.iter().enumerate() {
-                    let Some((p, x)) = *x else { continue };
+                    let Some((p, x, from)) = *x else { continue };
                     let mut l = ends[ends.partition_point(|e| *e <= p).min(ends.len() - 1)] - p;
                     if x == "png" {
                         // Padding follows; the picture says itself where it ends.
@@ -524,6 +541,7 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                         }
                     }
                     m.plain(&format!("textures/{i:03}.{x}"), part(&s, p, l));
+                    note(&mut m, b'T', from, p, l);
                 }
             }
             b"AUDO" => {
@@ -537,6 +555,7 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                     };
                     let n = names.get(&(i as u32)).cloned().unwrap_or_else(|| format!("{i:04}{x}"));
                     m.plain(&format!("sounds/{n}"), part(&s, p + 4, l));
+                    note(&mut m, b'A', at + 4 + i as u64 * 4, p, l);
                 }
             }
             b"STRG" => {
@@ -553,9 +572,11 @@ pub fn open_gamemaker(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                     o.push(b'\n');
                 }
                 m.plain("strings.txt", Arc::new(o));
+                note(&mut m, b'S', 0, at, len);
             }
             _ if len > 0 => {
                 m.plain(&format!("data/{}.bin", text(&n)), part(&s, at, len));
+                note(&mut m, b'D', 0, at, len);
             }
             _ => {}
         }
@@ -577,7 +598,7 @@ pub fn open_lspk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = s.get(0, 64)?;
     let tail = s.get(s.len() - 8, 8)?;
     // Version, parts, flags, entry size; the list, unpacked; where data starts.
-    let (v, parts, flags, each, list, data);
+    let (v, parts, flags, prio, each, list, data);
     let packed = |at: u64, size: Option<usize>, each: usize| -> Result<Vec<u8>> {
         let n = le32(&s.get(at, 4)?, 0) as usize;
         let (at, len) = match size {
@@ -596,17 +617,17 @@ pub fn open_lspk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         if h.len() < 16 {
             return Err(e());
         }
-        (v, parts, flags, each, data) = (le32(&h, 0), le16(&h, 12) as u32, h[14], 280, 0);
+        (v, parts, flags, prio, each, data) = (le32(&h, 0), le16(&h, 12) as u32, h[14], h[15], 280, 0);
         list = packed(le32(&h, 4) as u64, Some(le32(&h, 8) as usize), each)?;
     } else if &h[..4] == b"LSPK" {
         v = le32(&h, 4);
         match v {
             10 => {
-                (parts, flags, each, data) = (le16(&h, 16) as u32, h[18], 280, le32(&h, 8) as u64);
+                (parts, flags, prio, each, data) = (le16(&h, 16) as u32, h[18], h[19], 280, le32(&h, 8) as u64);
                 list = table(&s, 24, le32(&h, 20) as u64, each as u64)?;
             }
             15 | 16 | 18 => {
-                (parts, flags) = (if v == 15 { 1 } else { le16(&h, 38) as u32 }, h[20]);
+                (parts, flags, prio) = (if v == 15 { 1 } else { le16(&h, 38) as u32 }, h[20], h[21]);
                 (each, data) = (if v == 18 { 272 } else { 296 }, if v == 15 { 38 } else { 40 });
                 list = packed(le64(&h, 8), None, each)?;
             }
@@ -617,12 +638,13 @@ pub fn open_lspk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         if !matches!(v, 7 | 9) || le32(&h, 8) > 1000 {
             return Err(Error::NotArchive);
         }
-        (parts, flags, each, data) = (le32(&h, 8), 0, 272, le32(&h, 4) as u64);
+        (parts, flags, prio, each, data) = (le32(&h, 8), 0, 0, 272, le32(&h, 4) as u64);
         list = table(&s, 21, le32(&h, 17) as u64, each as u64)?;
     }
     let stem = o.name.strip_suffix(".pak").unwrap_or(&o.name);
     let vols: Vec<Option<Source>> = (0..parts.clamp(1, 256)).map(|i| if i == 0 { Some(s.clone()) } else { (o.volumes)(&format!("{stem}_{i}.pak")) }).collect();
     let mut m = Mixed::new("Larian");
+    m.f.a.head = [&v.to_le_bytes()[..], &(parts as u16).to_le_bytes(), &[flags, prio]].concat();
     let mut recs = vec![];
     for r in list.chunks_exact(each) {
         let w = |i: usize| le32(r, 256 + i) as u64;
@@ -651,13 +673,16 @@ pub fn open_lspk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
     } else {
         for (name, at, len, size, k, method) in recs {
+            let x = [&(k as u32).to_le_bytes()[..], &at.to_le_bytes(), &len.to_le_bytes()].concat();
             let Some(src) = vols.get(k).cloned().flatten() else {
                 m.packed(&name, size, len, "", Box::new(move || msg(format!("part {k} of the package is missing"))));
+                m.f.raw(Arc::new(vec![]), method as u64, &x);
                 continue;
             };
-            let x = match method {
+            let how = match method {
                 0 => {
                     m.plain(&name, part(&src, at, len));
+                    m.f.raw(part(&src, at, len), 0, &x);
                     continue;
                 }
                 1 => "Deflate",
@@ -665,12 +690,14 @@ pub fn open_lspk(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 3 => "ZSTD",
                 _ => "?",
             };
-            m.packed(&name, size, len, x, Box::new(move || match method {
+            let raw = part(&src, at, len);
+            m.packed(&name, size, len, how, Box::new(move || match method {
                 1 => Ok(zlib(&src, at, len)),
                 2 => bytes(super::erofs::lz4_part(&whole(&src, at, len, size)?, size as usize)?),
                 3 => Ok(Box::new(ZstdDecoder::new(ByteIn::new(Box::new(src.reader(at, len)))))),
                 _ => unsup(format!("Larian compression {method}")),
             }));
+            m.f.raw(raw, method as u64, &x);
         }
     }
     m.f.a.props.push(("Version".into(), v.to_string()));
@@ -691,6 +718,7 @@ pub fn open_witcher(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let x = match method {
             0 => {
                 m.plain(&name, part(&s, at, size));
+                m.f.raw(part(&s, at, size), 0, e);
                 continue;
             }
             1 => "Deflate",
@@ -699,7 +727,7 @@ pub fn open_witcher(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             4 | 5 => "LZ4",
             _ => "?",
         };
-        let s = s.clone();
+        let (s, raw) = (s.clone(), part(&s, at, len));
         m.packed(&name, size, len, x, Box::new(move || {
             if method == 1 {
                 return Ok(zlib(&s, at, len));
@@ -713,10 +741,16 @@ pub fn open_witcher(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 _ => return unsup(format!("Witcher 3 compression {method}")),
             })
         }));
+        m.f.raw(raw, method as u64, e);
     }
     m.done()
 }
-fn fnv(s: &str) -> u64 {
+/// The hash in a name the reader made up for a file without one.
+pub(super) fn unhash(p: &str) -> Option<u64> {
+    let n = p.rsplit('/').next()?.split('.').next()?;
+    (n.len() == 16).then(|| u64::from_str_radix(n, 16).ok())?
+}
+pub(super) fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 /// A piece of an .archive file: stored, or Oodle behind a small header.
@@ -775,6 +809,8 @@ pub fn open_cyberpunk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let Some(&(at, len, size)) = v.first() else { continue };
         // Buffers after the file itself stay packed, as the game's tools have them.
         let rest: u64 = v[1..].iter().map(|s| s.1).sum();
+        let rec = [f, segs.get(a * 16..b * 16).unwrap_or(b"")].concat();
+        let whole = s.clone();
         let s = s.clone();
         let e = m.packed(&name, size + rest, len + rest, if len == size { "" } else { "Oodle" }, Box::new(move || {
             let first = io::Cursor::new(kark(&s, at, len, size)?);
@@ -782,6 +818,7 @@ pub fn open_cyberpunk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             Ok(if more.is_empty() { Box::new(first) } else { Box::new(first.chain(Concat::new(more).reader(0, rest))) })
         }));
         e.mtime = Some(le64(f, 8)).filter(|t| *t != 0);
+        m.f.raw(whole, 0, &rec);
     }
     if lost > 0 {
         m.f.a.props.push(("Names".into(), format!("{lost} of {n} known only by hash")));
@@ -809,7 +846,7 @@ fn murmur(d: impl Iterator<Item = u16>) -> u32 {
     h ^ h >> 16
 }
 /// Files are known by the hashes of their name in small and in capital letters.
-fn re_hash(n: &str) -> u64 {
+pub(super) fn re_hash(n: &str) -> u64 {
     (murmur(n.encode_utf16().map(|u| if (65..91).contains(&u) { u + 32 } else { u })) as u64) | (murmur(n.encode_utf16().map(|u| if (97..123).contains(&u) { u - 32 } else { u })) as u64) << 32
 }
 /// What the engine scrambles its tables with; the same in every game.
@@ -935,6 +972,7 @@ pub fn open_re(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
     });
     let mut m = Mixed::new("REEngine");
+    m.f.a.head = h.clone();
     let mut lost = 0;
     for e in t.chunks(each as usize) {
         let hash = id(e);
@@ -947,6 +985,7 @@ pub fn open_re(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         };
         if old {
             m.plain(&name, part(&s, le64(e, 0), le64(e, 8)));
+            m.f.raw(part(&s, le64(e, 0), le64(e, 8)), 0, e);
             continue;
         }
         let (at, len, size, attr) = (le64(e, 8), le64(e, 16), le64(e, 24), le64(e, 32));
@@ -956,8 +995,10 @@ pub fn open_re(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let s = s.clone();
         if !shared && !locked && method == 0 {
             m.plain(&name, part(&s, at, len));
+            m.f.raw(part(&s, at, len), 0, e);
             continue;
         }
+        let raw = part(&s, if shared { 0 } else { at }, len);
         let x = match method {
             0 if shared => "ZSTD",
             0 => "",
@@ -987,6 +1028,10 @@ pub fn open_re(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             })
         }))
         .encrypted = locked;
+        // Shared blocks are not taken over: those files are packed anew.
+        if !shared {
+            m.f.raw(raw, attr, e);
+        }
     }
     m.f.a.props.push(("Version".into(), format!("{v}.{minor}")));
     if lost > 0 {

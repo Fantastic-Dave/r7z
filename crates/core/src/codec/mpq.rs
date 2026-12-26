@@ -508,3 +508,78 @@ mod tests {
         assert_eq!(super::sparse(&[0, 0, 0, 7, 0x81, 1, 2, 2], 7).unwrap(), [1, 2, 0, 0, 0, 0, 0]);
     }
 }
+/// The other way: blocks of 16 KB, each stored if that is shorter.
+pub fn fallout_pack(d: &[u8]) -> Vec<u8> {
+    let mut o = Vec::with_capacity(d.len() / 2);
+    let mut b = Vec::with_capacity(4096 + 16384);
+    for c in d.chunks(16384) {
+        // The window starts out as spaces, 18 of them before the data.
+        b.clear();
+        b.extend([b' '; 18]);
+        b.extend(c);
+        let mut head = [usize::MAX; 4096];
+        let mut prev = vec![usize::MAX; b.len()];
+        let mut r = vec![];
+        let mut i = 18;
+        let mut seen = 0;
+        while i < b.len() {
+            let f = r.len();
+            r.push(0u8);
+            for bit in 0..8 {
+                if i >= b.len() {
+                    break;
+                }
+                let h = |p: usize| (b[p] as usize ^ (b[p + 1] as usize) << 4 ^ (b[p + 2] as usize) << 7) & 4095;
+                while seen < i && seen + 2 < b.len() {
+                    prev[seen] = std::mem::replace(&mut head[h(seen)], seen);
+                    seen += 1;
+                }
+                let (mut best, mut from) = (2, 0);
+                if i + 2 < b.len() {
+                    let mut m = head[h(i)];
+                    for _ in 0..64 {
+                        if m == usize::MAX || i - m > 4096 - 18 {
+                            break;
+                        }
+                        let l = b[m..].iter().zip(&b[i..]).take(18).take_while(|x| x.0 == x.1).count();
+                        if l > best {
+                            (best, from) = (l, m);
+                        }
+                        m = prev[m];
+                    }
+                }
+                if best > 2 {
+                    let w = (4078 - 18 + from) & 4095;
+                    r.extend([w as u8, (w >> 4) as u8 & 0xf0 | (best - 3) as u8]);
+                    i += best;
+                } else {
+                    r[f] |= 1 << bit;
+                    r.push(b[i]);
+                    i += 1;
+                }
+            }
+        }
+        if r.len() < c.len() {
+            o.extend((r.len() as i16).to_be_bytes());
+            o.extend(r);
+        } else {
+            o.extend((-(c.len() as i16)).to_be_bytes());
+            o.extend(c);
+        }
+    }
+    o
+}
+#[cfg(test)]
+mod pack_tests {
+    use super::*;
+    #[test]
+    fn fallout_round() {
+        let mut x = 1u32;
+        for n in [0usize, 1, 2, 3, 17, 18, 19, 5000, 16384, 16385, 70000] {
+            for m in [1, 4, 255] {
+                let d: Vec<u8> = (0..n).map(|_| { x = x.wrapping_mul(1103515245).wrapping_add(12345); ((x >> 16) as u8 % m).wrapping_add(b' ') }).collect();
+                assert_eq!(fallout(&fallout_pack(&d), n).unwrap(), d);
+            }
+        }
+    }
+}

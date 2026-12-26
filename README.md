@@ -55,6 +55,39 @@ GameMaker's textures, sounds and strings come out as files, the rest as raw bloc
 
 GTA V resources come out as RSC7 files, those of GTA VI and Red Dead Redemption 2 as unpacked RSC8 files. Unreal assets come out as they are stored; IoStore's are not converted back to the older kind.
 
+### Writing game archives
+
+Files can be added, replaced, renamed and deleted with the usual commands (`a u d rn`) or in the file manager. Whatever you do not touch keeps its stored bytes, and the archive keeps its version, order and flags. The new archive is written beside the old one and read back before it takes its place, but **keep a copy of the game's original anyway**.
+
+| Archive | Create | Change | `-mver=` for a new one (first is the default) |
+|---|---|---|---|
+| bsa | yes | yes | 105 Skyrim SE, 104 Skyrim, Fallout 3 and New Vegas, 103 Oblivion, 100 Morrowind |
+| ba2 | yes | yes | 1 Fallout 4 and 76, 2 and 3 Starfield, 7, 8. `-mkind=dx10` makes a texture archive from `.dds` files |
+| Fallout dat | yes | yes | 2, 1 |
+| Unreal pak | yes | yes | 11 (4.26 on), 1 to 10. `-mmount=` sets the mount point, `-p<key>` encrypts |
+| rpf | yes | yes | 7 GTA V, 6 Red Dead Redemption, 4 Max Payne 3, 3, 2 and `img3` GTA IV, 0 |
+| San Andreas img | yes | yes | |
+| Larian pak | yes | yes | 18 Baldur's Gate 3, 16, 15, 13 Divinity: Original Sin 2, 10, 9, 7 |
+| Witcher 3 bundle, Cyberpunk 2077 archive, RE Engine pak | yes | yes | |
+| mpq | yes | yes | 1, 2 |
+| vpk; Godot pck | yes | yes | 1, 2; 2 (Godot 4), 1 (Godot 3), 3 |
+| Quake pak, grp; wad | yes | yes | wad: PWAD, IWAD, WAD2, WAD3 |
+| Ren'Py rpa; RPG Maker | yes | yes | 3.0, 2.0; 3 (VX Ace), 1 (XP and VX) |
+| Unity web data | yes | yes | |
+| Unity bundles and `.assets` | no | replace objects | textures need the size and pixel format they had |
+| GameMaker | no | replace textures and sounds | |
+
+Several kinds share the extension `.pak`, `.dat` or `.img`: name the one you want, as in `r7z a -tUnrealPak -mver=8 mod_P.pak Content`. The file manager's Compress window lists them by game.
+
+To know before you use them:
+
+- Oodle cannot be compressed. Files added to a Cyberpunk 2077 archive are stored, those of an Unreal pak use zlib. What was Oodle and was not touched stays so.
+- A changed rpf, RE Engine pak or mpq is written without encryption. GTA V only loads such an rpf with a mod loader such as OpenIV's, OpenRPF or FiveM.
+- Red Dead Redemption 2 and GTA VI archives are signed by Rockstar and are not written.
+- The Witcher 3 also checks `metadata.store`, which r7z does not rebuild. Unity games that check their bundles against a catalog refuse changed ones.
+- Not written: Unreal's utoc/ucas, img files with a separate `.dir`, GameMaker's strings.
+- The archives were tested by reading them back with r7z, and Unity's with UnityPy. None was tried in a game, and the other formats were not checked with the games' own or other people's tools.
+
 `r7z i` lists all names and extensions; `-t<name>` forces one.
 
 Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLAKE2sp, BLAKE3, XXH3, MD5, Whirlpool, Tiger and TTH.
@@ -72,7 +105,7 @@ No original file was at hand for these, so expect the odd surprise: Inno Setup b
 - The uninstaller that NSIS builds on the user's machine is not reconstructed
 - Compressed wim output (wim is written uncompressed); creating most of the formats above
 - Updating multi-volume archives
-- Writing game archives; Unity before 5 beyond raw objects, Unity Switch and console textures; ba2 textures for PS4; mpq's patch chains; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
+- Unity before 5 beyond raw objects, Unity Switch and console textures; ba2 textures for PS4; mpq's patch chains; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
 - A shell extension DLL and drag-and-drop out of the file manager window; `7z.dll` for use by other programs
 
 ## Building

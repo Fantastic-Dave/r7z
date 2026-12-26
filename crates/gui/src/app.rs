@@ -103,22 +103,88 @@ struct AddDlg {
     zipcrypto: bool,
     mode: usize,
     delete: bool,
+    /// Leave out the name of the chosen folder.
+    inner: bool,
+    mount: String,
     files: Vec<PathBuf>,
 }
-const KINDS: [(&str, &str); 13] = [
-    ("7z", "7z"),
-    ("zip", "zip"),
-    ("tar", "tar"),
-    ("gzip", "gz"),
-    ("bzip2", "bz2"),
-    ("xz", "xz"),
-    ("zstd", "zst"),
-    ("lz4", "lz4"),
-    ("brotli", "br"),
-    ("lzip", "lz"),
-    ("lz5", "lz5"),
-    ("lizard", "liz"),
-    ("wim", "wim"),
+/// What the Compress window can make.
+struct Kind {
+    label: &'static str,
+    kind: &'static str,
+    ext: &'static str,
+    set: &'static [(&'static str, &'static str)],
+}
+impl Kind {
+    fn game(&self) -> bool {
+        r7z_core::fmt::is_game(self.kind)
+    }
+    /// Whether the level means anything.
+    fn packs(&self) -> bool {
+        !matches!(self.kind, "tar" | "wim" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
+    }
+}
+const fn k(label: &'static str, ext: &'static str) -> Kind {
+    Kind { label, kind: label, ext, set: &[] }
+}
+const fn g(label: &'static str, kind: &'static str, ext: &'static str, set: &'static [(&'static str, &'static str)]) -> Kind {
+    Kind { label, kind, ext, set }
+}
+const PLAIN: usize = 13;
+const KINDS: &[Kind] = &[
+    k("7z", "7z"),
+    k("zip", "zip"),
+    k("tar", "tar"),
+    k("gzip", "gz"),
+    k("bzip2", "bz2"),
+    k("xz", "xz"),
+    k("zstd", "zst"),
+    k("lz4", "lz4"),
+    k("brotli", "br"),
+    k("lzip", "lz"),
+    k("lz5", "lz5"),
+    k("lizard", "liz"),
+    k("wim", "wim"),
+    g("Skyrim Special Edition (bsa)", "Bsa", "bsa", &[("ver", "105")]),
+    g("Skyrim, Fallout 3, New Vegas (bsa)", "Bsa", "bsa", &[("ver", "104")]),
+    g("Oblivion (bsa)", "Bsa", "bsa", &[("ver", "103")]),
+    g("Morrowind (bsa)", "Bsa", "bsa", &[("ver", "100")]),
+    g("Fallout 4, 76 (ba2)", "Ba2", "ba2", &[("ver", "1"), ("kind", "gnrl")]),
+    g("Fallout 4, 76 textures (ba2)", "Ba2", "ba2", &[("ver", "1"), ("kind", "dx10")]),
+    g("Starfield (ba2)", "Ba2", "ba2", &[("ver", "2"), ("kind", "gnrl")]),
+    g("Starfield textures (ba2)", "Ba2", "ba2", &[("ver", "3"), ("kind", "dx10")]),
+    g("Fallout 1 (dat)", "Fallout", "dat", &[("ver", "1")]),
+    g("Fallout 2 (dat)", "Fallout", "dat", &[("ver", "2")]),
+    g("Unreal 4.26 to 5 (pak)", "UnrealPak", "pak", &[("ver", "11")]),
+    g("Unreal 4.25 (pak)", "UnrealPak", "pak", &[("ver", "9")]),
+    g("Unreal 4.22 to 4.24 (pak)", "UnrealPak", "pak", &[("ver", "8")]),
+    g("Unreal 4.16 to 4.19 (pak)", "UnrealPak", "pak", &[("ver", "4")]),
+    g("Unreal 4.3 to 4.15 (pak)", "UnrealPak", "pak", &[("ver", "3")]),
+    g("GTA V (rpf)", "Rpf", "rpf", &[("ver", "7")]),
+    g("GTA IV (rpf)", "Rpf", "rpf", &[("ver", "2")]),
+    g("GTA IV (img)", "Rpf", "img", &[("ver", "img3")]),
+    g("Red Dead Redemption (rpf)", "Rpf", "rpf", &[("ver", "6")]),
+    g("Max Payne 3 (rpf)", "Rpf", "rpf", &[("ver", "4")]),
+    g("GTA San Andreas (img)", "GtaImg", "img", &[]),
+    g("Baldur's Gate 3 (pak)", "Larian", "pak", &[("ver", "18")]),
+    g("Divinity Original Sin 2 (pak)", "Larian", "pak", &[("ver", "13")]),
+    g("Cyberpunk 2077 (archive)", "Cyberpunk", "archive", &[]),
+    g("The Witcher 3 (bundle)", "Witcher", "bundle", &[]),
+    g("RE Engine (pak)", "REEngine", "pak", &[]),
+    g("Source engine (vpk)", "Vpk", "vpk", &[("ver", "1")]),
+    g("Source engine, version 2 (vpk)", "Vpk", "vpk", &[("ver", "2")]),
+    g("Godot 4 (pck)", "Pck", "pck", &[("ver", "2")]),
+    g("Godot 3 (pck)", "Pck", "pck", &[("ver", "1")]),
+    g("Warcraft III, Diablo II, StarCraft (mpq)", "Mpq", "mpq", &[("ver", "1")]),
+    g("World of Warcraft (mpq)", "Mpq", "mpq", &[("ver", "2")]),
+    g("Quake, Half-Life (pak)", "Pak", "pak", &[]),
+    g("Doom (wad)", "Wad", "wad", &[("ver", "PWAD")]),
+    g("Half-Life textures (wad)", "Wad", "wad", &[("ver", "WAD3")]),
+    g("Duke Nukem 3D (grp)", "Grp", "grp", &[]),
+    g("Ren'Py (rpa)", "RenPy", "rpa", &[("ver", "3.0")]),
+    g("RPG Maker VX Ace (rgss3a)", "RpgMaker", "rgss3a", &[("ver", "3")]),
+    g("RPG Maker VX (rgss2a)", "RpgMaker", "rgss2a", &[("ver", "1")]),
+    g("RPG Maker XP (rgssad)", "RpgMaker", "rgssad", &[("ver", "1")]),
 ];
 const LEVELS: [(u32, &str); 6] = [(0, "Store"), (1, "Fastest"), (3, "Fast"), (5, "Normal"), (7, "Maximum"), (9, "Ultra")];
 const DICTS: [u32; 13] = [0, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
@@ -543,7 +609,7 @@ impl App {
         select(&l.o.entries, &p)
     }
     fn writable(&self) -> bool {
-        self.levels.len() == 1 && self.levels[0].o.path.is_some() && matches!(self.levels[0].o.kind, "7z" | "zip" | "tar" | "wim")
+        self.levels.len() == 1 && self.levels[0].o.path.is_some() && ops::writable(self.levels[0].o.kind)
     }
     fn action(&mut self, ctx: &Context, i: Ic) {
         let inside = !self.levels.is_empty();
@@ -887,7 +953,17 @@ impl App {
             w.encrypt_headers = d.names && d.kind == 0;
             w.zip_enc = if d.zipcrypto { "ZipCrypto" } else { "AES256" }.into();
         }
-        let o = AddOpts { path: PathBuf::from(&d.path), kind: KINDS[d.kind].0.into(), files: d.files.clone(), w, volume: size_of(&d.volume).unwrap_or(0), sfx: d.sfx && d.kind == 0, mode: d.mode, delete: d.delete };
+        let k = &KINDS[d.kind];
+        w.extra = k.set.iter().map(|x| (x.0.into(), x.1.into())).collect();
+        if k.kind == "UnrealPak" {
+            if !d.mount.trim().is_empty() {
+                w.extra.push(("mount".into(), d.mount.trim().into()));
+            }
+            if !d.pw.trim().is_empty() {
+                w.password = Some(d.pw.trim().into());
+            }
+        }
+        let o = AddOpts { path: PathBuf::from(&d.path), kind: k.kind.into(), inner: d.inner && k.game(), files: d.files.clone(), w, volume: size_of(&d.volume).unwrap_or(0), sfx: d.sfx && d.kind == 0, mode: d.mode, delete: d.delete };
         self.run(ctx, "Compressing", move |c| ops::add(o, c));
         self.after = Some(Box::new(|a, _| a.reload()));
     }
@@ -1237,17 +1313,41 @@ impl App {
                     ScrollArea::vertical().max_height(ctx.content_rect().height() - 210.0).show(ui, |ui| {
                         Grid::new("ad").num_columns(4).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
                             ui.label("Format");
-                            combo(ui, "k", &mut x.kind, &KINDS.map(|k| k.0));
+                            pull("k").width(200.0).height(330.0).selected_text(KINDS[x.kind].label).show_ui(ui, |ui| {
+                                for (i, k) in KINDS.iter().enumerate() {
+                                    if i == PLAIN {
+                                        ui.separator();
+                                        ui.weak("For games");
+                                    }
+                                    ui.selectable_value(&mut x.kind, i, k.label);
+                                }
+                            });
                             ui.label("Threads");
                             let mx = r7z_core::util::cpus();
                             ui.add(DragValue::new(&mut x.threads).range(1..=mx).suffix(format!(" of {mx}")));
                             ui.end_row();
-                            let lv = !matches!(KINDS[x.kind].0, "tar" | "wim");
+                            let game = KINDS[x.kind].game();
+                            let lv = KINDS[x.kind].packs();
                             ui.label("Level");
                             ui.add_enabled_ui(lv, |ui| combo(ui, "l", &mut x.level, &LEVELS.map(|l| l.1)));
-                            ui.label("Method");
                             let m = methods(x.kind);
                             x.method = x.method.min(m.len().saturating_sub(1));
+                            if game {
+                                ui.end_row();
+                                ui.label("Update");
+                                combo(ui, "u", &mut x.mode, &["Add and replace", "Update older", "Freshen existing", "Synchronise"]);
+                                ui.end_row();
+                                if KINDS[x.kind].kind == "UnrealPak" {
+                                    ui.label("Mount point");
+                                    ui.add(edit(&mut x.mount).hint_text("../../../").desired_width(200.0));
+                                    ui.end_row();
+                                    ui.label("AES key");
+                                    ui.add(edit(&mut x.pw).hint_text("only if the game needs one").desired_width(200.0));
+                                    ui.end_row();
+                                }
+                                return;
+                            }
+                            ui.label("Method");
                             ui.add_enabled_ui(!m.is_empty() && x.level > 0, |ui| combo(ui, "m", &mut x.method, if m.is_empty() { &["-"] } else { m }));
                             ui.end_row();
                             let mt = m.get(x.method).copied().unwrap_or("");
@@ -1265,6 +1365,13 @@ impl App {
                             ui.end_row();
                         });
                         ui.add_space(6.0);
+                        if KINDS[x.kind].game() {
+                            if x.files.iter().any(|f| f.is_dir()) {
+                                ui.checkbox(&mut x.inner, "Only what is in the folder, without the folder itself");
+                            }
+                            ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
+                            return;
+                        }
                         ui.add_enabled_ui(x.kind < 2, |ui| {
                             Grid::new("pw").num_columns(2).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
                                 ui.label("Password");
@@ -1287,11 +1394,11 @@ impl App {
                         });
                         ui.add_enabled(x.kind == 0 && x.volume.is_empty() && ops::stub().is_some(), Checkbox::new(&mut x.sfx, "Self-extracting program"));
                         ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
-                        if ops::one_file(KINDS[x.kind].0) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
+                        if ops::one_file(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
                             ui.label("Several files are packed into a tar first.");
                         }
                     });
-                    if x.kind != old || x.sfx != x.path.ends_with(".exe") && cfg!(windows) {
+                    if x.kind != old && { x.pw.clear(); x.pw2.clear(); true } || x.sfx != x.path.ends_with(".exe") && cfg!(windows) {
                         x.path = with_ext(&x.path, x);
                     }
                     let bad = if x.kind < 2 && !x.show && x.pw != x.pw2 {
@@ -1492,7 +1599,7 @@ fn path_row(ui: &mut Ui, s: &mut String, pick: impl FnOnce(&Path) -> Option<Path
 fn edit(s: &mut String) -> TextEdit<'_> {
     TextEdit::singleline(s).margin(Margin::symmetric(9, 6)).align(Align2::LEFT_CENTER)
 }
-fn pull(id: &str) -> ComboBox {
+fn pull(id: &str) -> ComboBox<'_> {
     ComboBox::from_id_salt(id).icon(|ui, r, _, _| icons::line(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(10.0)), Ic::Down, look::of(ui), true))
 }
 fn combo(ui: &mut Ui, id: &str, v: &mut usize, names: &[&str]) {
@@ -1532,6 +1639,8 @@ fn add_dlg(files: Vec<PathBuf>, kind: usize) -> Dlg {
         zipcrypto: false,
         mode: 0,
         delete: false,
+        inner: true,
+        mount: String::new(),
         files,
     };
     d.path = with_ext(&d.path, &d);
@@ -1545,9 +1654,9 @@ fn with_ext(p: &str, d: &AddDlg) -> String {
     }
     let many = d.files.len() > 1 || d.files.iter().any(|f| f.is_dir());
     // gzip and friends keep the original name: notes.txt.gz
-    let one = ops::one_file(KINDS[d.kind].0) && !many;
+    let one = ops::one_file(KINDS[d.kind].kind) && !many;
     let stem = if one { Path::new(stem).with_file_name(d.files[0].file_name().unwrap_or_default()).display().to_string() } else { stem.to_string() };
-    format!("{stem}{}.{}", if ops::one_file(KINDS[d.kind].0) && many { ".tar" } else { "" }, KINDS[d.kind].1)
+    format!("{stem}{}.{}", if ops::one_file(KINDS[d.kind].kind) && many { ".tar" } else { "" }, KINDS[d.kind].ext)
 }
 /// Copies or moves files, asking before anything is replaced.
 fn transfer(f: &[PathBuf], to: &Path, mv: bool, c: &Ctl) -> r7z_core::Result<Outcome> {

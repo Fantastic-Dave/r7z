@@ -30,7 +30,7 @@ fn crypt() -> &'static [u32; 0x500] {
     })
 }
 /// `kind`: 0 place in the table, 1 and 2 names, 3 keys.
-fn hash(name: &str, kind: usize) -> u32 {
+pub(super) fn hash(name: &str, kind: usize) -> u32 {
     let (mut a, mut b) = (0x7fed_7fedu32, 0xeeee_eeeeu32);
     for c in name.bytes() {
         let c = if c == b'/' { b'\\' } else { c.to_ascii_uppercase() } as u32;
@@ -45,6 +45,16 @@ fn decrypt(d: &mut [u8], mut key: u32) {
         s = s.wrapping_add(crypt()[0x400 + (key & 255) as usize]);
         let v = u32::from_le_bytes(*w) ^ key.wrapping_add(s);
         *w = v.to_le_bytes();
+        key = (!key << 21).wrapping_add(0x1111_1111) | key >> 11;
+        s = v.wrapping_add(s).wrapping_add(s << 5).wrapping_add(3);
+    }
+}
+pub(super) fn encrypt(d: &mut [u8], mut key: u32) {
+    let mut s = 0xeeee_eeeeu32;
+    for w in d.as_chunks_mut::<4>().0 {
+        s = s.wrapping_add(crypt()[0x400 + (key & 255) as usize]);
+        let v = u32::from_le_bytes(*w);
+        *w = (v ^ key.wrapping_add(s)).to_le_bytes();
         key = (!key << 21).wrapping_add(0x1111_1111) | key >> 11;
         s = v.wrapping_add(s).wrapping_add(s << 5).wrapping_add(3);
     }
@@ -96,6 +106,7 @@ const COMPRESS: u32 = 0x200;
 const ENCRYPTED: u32 = 0x10000;
 const FIX_KEY: u32 = 0x20000;
 const PATCH: u32 = 0x10_0000;
+const SECTOR_CRC: u32 = 0x400_0000;
 const SINGLE: u32 = 0x100_0000;
 const DELETED: u32 = 0x200_0000;
 const EXISTS: u32 = 0x8000_0000;
@@ -179,6 +190,47 @@ impl File {
             return Ok(Box::new(io::Cursor::new(self.piece(self.load(0, self.packed as usize)?, 0, self.size as usize)?)));
         }
         Ok(Box::new(Sectors { offs: self.offsets()?, f: self.clone(), i: 0, out: Default::default() }))
+    }
+}
+/// A file as it is stored, but without its encryption.
+struct Bare {
+    f: File,
+    d: OnceLock<std::result::Result<Vec<u8>, String>>,
+}
+impl Bare {
+    fn load(&self) -> Result<Vec<u8>> {
+        let f = &self.f;
+        check_mem(f.packed)?;
+        let mut d = f.load(0, f.packed as usize)?;
+        let Some(k) = f.key else { return Err(dat("MPQ key")) };
+        if f.flags & SINGLE != 0 {
+            decrypt(&mut d, k);
+        } else if let Some(o) = f.offsets()? {
+            let n = o.len() * 4;
+            decrypt(&mut d[..n], k.wrapping_sub(1));
+            for (i, w) in o.windows(2).enumerate() {
+                decrypt(&mut d[w[0] as usize..w[1] as usize], k.wrapping_add(i as u32));
+            }
+        } else {
+            d.chunks_mut(f.sector).enumerate().for_each(|(i, c)| decrypt(c, k.wrapping_add(i as u32)));
+        }
+        Ok(d)
+    }
+}
+impl ReadAt for Bare {
+    fn read_at(&self, off: u64, b: &mut [u8]) -> io::Result<usize> {
+        match self.d.get_or_init(|| self.load().map_err(|e| e.to_string())) {
+            Ok(d) => {
+                let d = d.get(off as usize..).unwrap_or(b"");
+                let n = d.len().min(b.len());
+                b[..n].copy_from_slice(&d[..n]);
+                Ok(n)
+            }
+            Err(e) => Err(bad(e)),
+        }
+    }
+    fn len(&self) -> u64 {
+        self.f.packed
     }
 }
 struct Sectors {
@@ -267,12 +319,12 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let highs = if high > 0 { s.upto(at.wrapping_add(high), nb as usize * 2).unwrap_or_default() } else { vec![] };
     let count = blocks.len() / 16;
     // Places of the blocks in the table of names.
-    let mut by: HashMap<(u32, u32), Vec<(u32, u16)>> = HashMap::new();
+    let mut by: HashMap<(u32, u32), Vec<(u32, u16, u32)>> = HashMap::new();
     let mut named = vec![];
-    for e in hashes.chunks(16) {
+    for (slot, e) in hashes.chunks(16).enumerate() {
         let b = le32(e, 12);
         if (b as usize) < count {
-            by.entry((le32(e, 0), le32(e, 4))).or_default().push((b, le16(e, 8) as u16));
+            by.entry((le32(e, 0), le32(e, 4))).or_default().push((b, le16(e, 8) as u16, slot as u32));
         }
     }
     let file = |b: u32, name: Option<&str>| -> File {
@@ -298,9 +350,11 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     };
     // Names come from a list in the archive, or from the reader's own.
     let mut left = by.clone();
-    let mut take = |n: &str, named: &mut Vec<(u32, u16, String)>| {
-        if let Some(v) = left.remove(&(hash(n, 1), hash(n, 2))) {
-            named.extend(v.into_iter().map(|(b, l)| (b, l, n.replace('\\', "/"))));
+    type Named = (u32, u16, String, [u32; 3]);
+    let mut take = |n: &str, named: &mut Vec<Named>| {
+        let id = (hash(n, 1), hash(n, 2));
+        if let Some(v) = left.remove(&id) {
+            named.extend(v.into_iter().map(|(b, l, s)| (b, l, n.replace('\\', "/"), [s, id.0, id.1])));
         }
     };
     let whole = |f: File| -> Result<Vec<u8>> { slurp(&mut f.open()?.take(f.size), 256 << 20) };
@@ -324,10 +378,10 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         has[n.0 as usize] = true;
     }
     let mut unnamed = 0;
-    for v in by.values() {
-        for (b, l) in v {
+    for (id, v) in &by {
+        for (b, l, s) in v {
             if !std::mem::replace(&mut has[*b as usize], true) {
-                named.push((*b, *l, String::new()));
+                named.push((*b, *l, String::new(), [*s, id.0, id.1]));
                 unnamed += 1;
             }
         }
@@ -340,7 +394,8 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let crcs = if what & 1 != 0 { attr.get(..count * 4) } else { None };
     let times = if what & 2 != 0 { attr.get(if what & 1 != 0 { count * 4 } else { 0 }..) } else { None };
     let mut m = Mixed::new("Mpq");
-    for (b, locale, name) in named {
+    m.f.a.head = [&(v as u16).to_le_bytes()[..], &h[14..16], &nh.to_le_bytes(), &s.get(0, at as usize)?].concat();
+    for (b, locale, name, ids) in named {
         let known = !name.is_empty();
         let f = file(b, known.then_some(&*name));
         if f.flags & EXISTS == 0 || f.flags & DELETED != 0 {
@@ -358,6 +413,17 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let method = if f.flags & PATCH != 0 { "Patch" } else { method };
         let (flags, size, packed) = (f.flags, f.size, f.packed);
         let i = b as usize;
+        let mut x: Vec<u8> = ids.iter().chain(&[locale as u32, flags]).flat_map(|x| x.to_le_bytes()).collect();
+        x.push(known as u8);
+        let locked = flags & ENCRYPTED != 0;
+        let raw: (Source, u64) = if !locked {
+            (part(&s, f.at, packed), flags as u64)
+        } else if f.key.is_some() {
+            (std::sync::Arc::new(Bare { f: f.clone(), d: OnceLock::new() }), (flags & !(ENCRYPTED | FIX_KEY)) as u64)
+        } else {
+            // Moves only if its key does not go by its place.
+            (part(&s, f.at, packed), if flags & FIX_KEY != 0 { u64::MAX } else { flags as u64 })
+        };
         let e = if flags & (IMPLODE | COMPRESS | ENCRYPTED | PATCH) == 0 {
             m.plain(&n, part(&s, f.at, size))
         } else if flags & PATCH != 0 {
@@ -373,6 +439,10 @@ pub fn open(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             e.crc = crcs.map(|c| le32(c, i * 4)).filter(|c| *c != 0);
         }
         e.mtime = times.and_then(|t| t.get(i * 8..i * 8 + 8)).map(|t| le64(t, 0)).filter(|t| *t != 0);
+        // Checksums of encrypted sectors are left behind with the encryption.
+        if flags & SECTOR_CRC == 0 || !locked {
+            m.f.raw(raw.0, raw.1, &x);
+        }
     }
     m.f.a.props.push(("Version".into(), (v + 1).to_string()));
     if unnamed > 0 {

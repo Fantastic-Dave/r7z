@@ -143,6 +143,18 @@ pub fn is_bundle(h: &[u8]) -> bool {
 struct Bundle {
     files: Vec<(String, Source)>,
     props: Vec<(String, String)>,
+    /// For writing it anew: flags of the files, and the header.
+    marks: Vec<u32>,
+    head: Head,
+}
+struct Head {
+    kind: String,
+    v: u32,
+    player: String,
+    engine: String,
+    flags: u32,
+    /// Whether the data starts on a round place though the version does not say so.
+    round: bool,
 }
 fn bundle(s: &Source) -> Result<Bundle> {
     let h = s.upto(0, 4096)?;
@@ -152,7 +164,8 @@ fn bundle(s: &Source) -> Result<Bundle> {
     let mut c = Cur::new(&h, true);
     let kind = c.cstr()?;
     let v = c.u32()?;
-    let (_, engine) = (c.cstr()?, c.cstr()?);
+    let (player, engine) = (c.cstr()?, c.cstr()?);
+    let mut head = Head { kind: kind.clone(), v, player, engine: engine.clone(), flags: 0, round: false };
     let props = vec![("Version".into(), format!("{kind} {v}")), ("Unity".into(), engine.clone())];
     let mut files = vec![];
     let mut blocks: Vec<Block> = vec![];
@@ -168,7 +181,7 @@ fn bundle(s: &Source) -> Result<Bundle> {
             c.take(20)?;
         }
         c.u32()?;
-        let head = c.u32()? as u64;
+        let start = c.u32()? as u64;
         c.u32()?;
         let n = c.count(8)?;
         let mut last = (0, 0);
@@ -176,19 +189,19 @@ fn bundle(s: &Source) -> Result<Bundle> {
             last = (c.u32()?, c.u32()?);
         }
         let (mut len, size) = last;
-        len = len.min(s.len().saturating_sub(head) as u32);
-        let mut from = head;
+        len = len.min(s.len().saturating_sub(start) as u32);
+        let mut from = start;
         let all: Source = if kind == "UnityWeb" {
             // An .lzma file: its header has the size as well.
             check_mem(size as u64)?;
-            let d = s.get(head, len as usize)?;
+            let d = s.get(start, len as usize)?;
             let (p, b) = d.split_at_checked(13).ok_or_else(|| dat("UnityWeb"))?;
             let mut o = vec![];
             LzmaDecoder::new(ByteIn::new(Box::new(io::Cursor::new(b.to_vec()))), &p[..5], Some(size as u64))?.take(size as u64).read_to_end(&mut o)?;
             Arc::new(o)
         } else {
             add(&mut from, len, len, 0);
-            part(s, head, len as u64)
+            part(s, start, len as u64)
         };
         let t = all.upto(0, 1 << 20)?;
         let mut c = Cur::new(&t, true);
@@ -197,7 +210,7 @@ fn bundle(s: &Source) -> Result<Bundle> {
             let (at, l) = (c.u32()? as u64, c.u32()? as u64);
             files.push((n, part(&all, at, l)));
         }
-        return Ok(Bundle { files, props });
+        return Ok(Bundle { marks: vec![0; files.len()], files, props, head });
     }
     let total = c.u64()?;
     let (len, size, flags) = (c.u32()? as u64, c.u32()? as usize, c.u32()?);
@@ -212,6 +225,7 @@ fn bundle(s: &Source) -> Result<Bundle> {
         let q = p.next_multiple_of(16);
         let ver = numbers(&engine);
         if ver >= (2019, 4) && h.get(p as usize..q as usize).is_some_and(|b| b.iter().all(|b| *b == 0)) {
+            head.round = q != p;
             p = q;
         }
     }
@@ -239,10 +253,12 @@ fn bundle(s: &Source) -> Result<Bundle> {
     let nodes = (0..n).map(|_| Ok((c.u64()?, c.u64()?, c.u32()?, c.cstr()?))).collect::<Result<Vec<_>>>()?;
     let size = blocks.last().map_or(0, |b| b.at + b.size as u64);
     let all: Source = Arc::new(Blocks { src: s.clone(), v: blocks, size, cache: Default::default() });
+    head.flags = flags;
+    let marks = nodes.iter().map(|n| n.2).collect();
     for (at, l, _, n) in nodes {
         files.push((n, part(&all, at, l)));
     }
-    Ok(Bundle { files, props })
+    Ok(Bundle { files, props, marks, head })
 }
 /// Year (or major number) and minor number of an engine's version.
 fn numbers(v: &str) -> (u32, u32) {
@@ -253,9 +269,16 @@ fn numbers(v: &str) -> (u32, u32) {
 pub fn open_raw(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let b = bundle(&s)?;
     let mut m = Mixed::new("UnityFS");
-    for (n, s) in b.files {
-        m.plain(&n, s);
+    for (i, (n, f)) in b.files.into_iter().enumerate() {
+        m.plain(&n, f.clone());
+        m.f.raw(f, i as u64, &note(i, usize::MAX));
+        if m.f.a.head.is_empty() {
+            m.f.a.head = b"b".to_vec();
+        }
     }
+    // The archive itself, for writing it anew.
+    m.f.a.main = None;
+    m.f.a.raw.insert(usize::MAX, Raw { src: s, size: 0, code: 0, x: vec![] });
     m.f.a.props = b.props;
     m.done()
 }
@@ -266,16 +289,18 @@ pub fn open(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let by: HashMap<String, Source> = b.files.iter().map(|(n, s)| (n.rsplit('/').next().unwrap_or(n).to_lowercase(), s.clone())).collect();
     let near = |n: &str| by.get(&n.to_lowercase()).cloned().or_else(|| (o.volumes)(n));
     let mut used = false;
-    for (_, s) in &b.files {
+    for (i, (_, s)) in b.files.iter().enumerate() {
         if is_serial(s) {
-            records(s, &near, &mut m)?;
+            records(s, &near, &mut m, i)?;
             used = true;
         }
     }
-    for (n, s) in &b.files {
+    m.f.a.raw.insert(usize::MAX, Raw { src: s, size: 0, code: 0, x: vec![] });
+    for (i, (n, s)) in b.files.iter().enumerate() {
         // What textures and sounds lie in has been given out with them.
         if !is_serial(s) && !(used && (n.ends_with(".resS") || n.ends_with(".resource"))) {
             m.plain(n, s.clone());
+            m.f.raw(s.clone(), 0, &note(i, usize::MAX));
         }
     }
     m.done()
@@ -300,7 +325,8 @@ pub fn open_assets(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let mut m = Mixed::new("UnityAssets");
-    records(&s, &|n| (o.volumes)(n), &mut m)?;
+    records(&s, &|n| (o.volumes)(n), &mut m, 0)?;
+    m.f.a.raw.insert(usize::MAX, Raw { src: s, size: 0, code: 0, x: vec![] });
     m.done()
 }
 struct Rec {
@@ -308,8 +334,20 @@ struct Rec {
     at: u64,
     len: u64,
     class: i32,
+    /// Where the table tells its place and length.
+    pos: u64,
 }
-fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> Result<()> {
+struct Serial {
+    v: u32,
+    big: bool,
+    data: u64,
+    engine: String,
+    recs: Vec<Rec>,
+}
+fn note(file: usize, item: usize) -> Vec<u8> {
+    [(file as u32).to_le_bytes(), (item as u32).to_le_bytes()].concat()
+}
+fn serial(s: &Source) -> Result<Serial> {
     let h = s.get(0, 48)?;
     let v = be32(&h, 8);
     let (meta, data, from) = if v >= 22 { (be32(&h, 20) as u64, be64(&h, 32), 48) } else { (be32(&h, 0) as u64, be32(&h, 12) as u64, 20) };
@@ -318,7 +356,6 @@ fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> 
     let t = s.upto(from, meta.saturating_add(16).min(1 << 31) as usize)?;
     let mut c = Cur::new(&t, big);
     let engine = c.cstr()?;
-    let ver = numbers(&engine);
     c.u32()?; // platform
     let trees = v < 13 || c.u8()? != 0;
     let n = c.count(4)?;
@@ -362,6 +399,7 @@ fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> 
             c.align();
             c.u64()? as i64
         };
+        let pos = from + c.p as u64;
         let at = if v >= 22 { c.u64()? } else { c.u32()? as u64 };
         let len = c.u32()? as u64;
         let k = c.u32()? as i32;
@@ -372,8 +410,13 @@ fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> 
         if v == 15 || v == 16 {
             c.u8()?;
         }
-        recs.push(Rec { id, at: at.saturating_add(data), len, class });
+        recs.push(Rec { id, at: at.saturating_add(data), len, class, pos });
     }
+    Ok(Serial { v, big, data, engine, recs })
+}
+fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed, file: usize) -> Result<()> {
+    let Serial { v, big, engine, recs, .. } = serial(s)?;
+    let ver = numbers(&engine);
     if m.f.a.props.is_empty() {
         m.f.a.props.push(("Version".into(), v.to_string()));
         m.f.a.props.push(("Unity".into(), engine));
@@ -384,7 +427,7 @@ fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> 
         let d = s.get(r.at, r.len.min(256 << 20) as usize)?;
         let _ = container(&d, &mut paths);
     }
-    for r in &recs {
+    for (k, r) in recs.iter().enumerate() {
         let class = name_of(r.class);
         let folder = class.map_or_else(|| format!("Class{}", r.class), |c| c.0.to_string());
         let d = s.upto(r.at, r.len.min(4096) as usize)?;
@@ -406,6 +449,7 @@ fn records(s: &Source, near: &dyn Fn(&str) -> Option<Source>, m: &mut Mixed) -> 
             _ => format!("{folder}/{name}.{ext}"),
         };
         m.plain(&path, src).packed = None;
+        m.f.raw(s.clone(), 0, &note(file, k));
     }
     Ok(())
 }
@@ -443,9 +487,22 @@ fn container(d: &[u8], paths: &mut HashMap<i64, String>) -> Result<()> {
     }
     Ok(())
 }
-type Out = Option<(&'static str, Source)>;
+type Out_ = Option<(&'static str, Source)>;
+/// Where a sound's record names the file its data is in.
+fn far_at(d: &[u8]) -> Option<usize> {
+    (0..d.len().saturating_sub(24)).step_by(4).find(|i| {
+        let l = le32(d, *i) as usize;
+        (4..512).contains(&l) && d.get(i + 4..i + 4 + l).is_some_and(|p| p.ends_with(b".resource") || p.ends_with(b".resS"))
+    })
+}
+fn font_at(d: &[u8]) -> Option<usize> {
+    (0..d.len().saturating_sub(12)).step_by(4).find(|i| {
+        let l = le32(d, *i) as usize;
+        l > 100 && i + 4 + l <= d.len() && (d[i + 4..].starts_with(b"OTTO") || d[i + 4..].starts_with(&[0, 1, 0, 0]))
+    })
+}
 /// The file in a record, for the kinds that have one.
-fn convert(r: &Rec, d: &[u8], whole: &Source, ver: (u32, u32), near: &dyn Fn(&str) -> Option<Source>) -> Result<Out> {
+fn convert(r: &Rec, d: &[u8], whole: &Source, ver: (u32, u32), near: &dyn Fn(&str) -> Option<Source>) -> Result<Out_> {
     let base = |p: &[u8]| text(p).replace('\\', "/").rsplit('/').next().unwrap_or("").to_string();
     // Big contents lie in a file of their own.
     let far = |p: &[u8], at: u64, len: u64| -> Option<Source> {
@@ -467,11 +524,7 @@ fn convert(r: &Rec, d: &[u8], whole: &Source, ver: (u32, u32), near: &dyn Fn(&st
         }
         83 | 329 => {
             // Name of the file, place and size, wherever they stand.
-            let i = (0..d.len().saturating_sub(24)).step_by(4).find(|i| {
-                let l = le32(d, *i) as usize;
-                (4..512).contains(&l) && d.get(i + 4..i + 4 + l).is_some_and(|p| p.ends_with(b".resource") || p.ends_with(b".resS"))
-            });
-            let Some(i) = i else { return Ok(None) };
+            let Some(i) = far_at(d) else { return Ok(None) };
             c.p = i;
             let p = c.str()?;
             let (at, len) = (c.u64()?, c.u64()?);
@@ -489,17 +542,17 @@ fn convert(r: &Rec, d: &[u8], whole: &Source, ver: (u32, u32), near: &dyn Fn(&st
         128 => {
             // The font file is the one long array in the record.
             let d = whole.get(0, r.len.min(64 << 20) as usize)?;
-            let i = (0..d.len().saturating_sub(12)).step_by(4).find(|i| {
-                let l = le32(&d, *i) as usize;
-                l > 100 && i + 4 + l <= d.len() && (d[i + 4..].starts_with(b"OTTO") || d[i + 4..].starts_with(&[0, 1, 0, 0]))
-            });
-            i.map(|i| (if d[i + 4] == b'O' { "otf" } else { "ttf" }, section(whole, i as u64 + 4, le32(&d, i) as u64)))
+            font_at(&d).map(|i| (if d[i + 4] == b'O' { "otf" } else { "ttf" }, section(whole, i as u64 + 4, le32(&d, i) as u64)))
         }
         28 => texture(&mut c, whole, ver, &far)?,
         _ => None,
     })
 }
-fn texture(c: &mut Cur, whole: &Source, ver: (u32, u32), far: &dyn Fn(&[u8], u64, u64) -> Option<Source>) -> Result<Out> {
+fn texture(c: &mut Cur, whole: &Source, ver: (u32, u32), far: &dyn Fn(&[u8], u64, u64) -> Option<Source>) -> Result<Out_> {
+    texture_at(c, whole, ver, far, &mut None)
+}
+/// Also tells where the length of the picture's data stands, and that length.
+fn texture_at(c: &mut Cur, whole: &Source, ver: (u32, u32), far: &dyn Fn(&[u8], u64, u64) -> Option<Source>, spot: &mut Option<(usize, u32)>) -> Result<Out_> {
     if ver < (5, 0) {
         return Ok(None);
     }
@@ -542,7 +595,9 @@ fn texture(c: &mut Cur, whole: &Source, ver: (u32, u32), far: &dyn Fn(&[u8], u64
     if ver >= (2020, 2) {
         c.str()?;
     }
+    *spot = Some((c.p, 0));
     let n = c.u32()? as u64;
+    *spot = Some((c.p - 4, n as u32));
     if !(1..=16384).contains(&w) || !(1..=16384).contains(&h) || !(1..=15).contains(&mips) || images > 4096 {
         return Ok(None);
     }
@@ -632,7 +687,7 @@ fn texture(c: &mut Cur, whole: &Source, ver: (u32, u32), far: &dyn Fn(&[u8], u64
     Ok(Some(("dds", Concat::new(vec![Arc::new(head), section(&src, 0, l)]))))
 }
 /// The compressed kinds of phones, in the file their makers chose for them.
-fn ktx(format: u32, w: u32, h: u32, mips: u32, src: &Source) -> Out {
+fn ktx(format: u32, w: u32, h: u32, mips: u32, src: &Source) -> Out_ {
     let (gl, base, bytes) = match format {
         30 => (0x8c01, 0x1907, 0),
         31 => (0x8c03, 0x1908, 0),
@@ -794,4 +849,370 @@ pub fn open_web(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         m.plain(&n, part(&s, at, len));
     }
     m.done()
+}
+
+// ----------------------------------------------------------------- writing
+
+use super::write::{each, lz4_block, n32, File, Out};
+
+pub(super) fn write(kind: &str, o: &mut Out, v: Vec<File>) -> Result<()> {
+    let Some(r) = o.ranges() else { return msg("Unity files can only be changed, not made: the engine's version has to come from somewhere") };
+    let src = r.raw.get(&usize::MAX).ok_or_else(|| dat("Unity"))?.src.clone();
+    if kind == "UnityFS" {
+        // The inner files, whatever they are.
+        let b = bundle(&src)?;
+        let mut nodes = vec![];
+        for f in &v {
+            let old = o.raw(f).or_else(|| r.raw.get(&f.like?));
+            let mark = old.map_or(0, |x| b.marks[x.code as usize]);
+            let data = match o.raw(f) {
+                Some(x) => x.src.clone(),
+                None => data_of(o, f)?,
+            };
+            let mark = if old.is_none() && f.path.contains("CAB-") && is_serial(&data) { 4 } else { mark };
+            nodes.push((f.path.clone(), mark, data));
+        }
+        return pack(o, &b.head, nodes);
+    }
+    if v.len() != r.items.len() || v.iter().any(|f| !f.same) {
+        return msg("in Unity files, objects can be replaced but not added, removed or renamed; -tUnityFS works on the files of a bundle");
+    }
+    // What is new, by inner file and object.
+    let mut news: HashMap<usize, Vec<(usize, &File)>> = HashMap::new();
+    for f in v.iter().filter(|f| f.kept.is_none()) {
+        let x = o.record(f).ok_or_else(|| dat("Unity"))?;
+        news.entry(le32(x, 0) as usize).or_default().push((le32(x, 4) as usize, f));
+    }
+    if kind == "UnityAssets" {
+        let n = news.remove(&0).unwrap_or_default();
+        let s = objects(o, &src, n, &mut |_, _| None)?;
+        return o.copy(&s).map(|_| ());
+    }
+    let b = bundle(&src)?;
+    let mut files = b.files.clone();
+    let mut more: HashMap<String, Vec<Source>> = HashMap::new();
+    for (i, n) in news {
+        if let [(k, f)] = n[..] {
+            if k == u32::MAX as usize {
+                files[i].1 = data_of(o, f)?;
+                continue;
+            }
+        }
+        // Sounds go to the end of the file that holds the others.
+        let mut add = |name: &str, d: Vec<u8>| -> Option<u64> {
+            let (n, s) = b.files.iter().find(|x| x.0.rsplit('/').next().is_some_and(|x| x.eq_ignore_ascii_case(name)))?;
+            let l = more.entry(n.clone()).or_default();
+            let at = s.len() + l.iter().map(|s| s.len()).sum::<u64>();
+            let gap = at.next_multiple_of(16) - at;
+            l.push(Arc::new(vec![0; gap as usize]));
+            l.push(Arc::new(d));
+            Some(at + gap)
+        };
+        files[i].1 = objects(o, &b.files[i].1, n, &mut add)?;
+    }
+    for (n, s) in &mut files {
+        if let Some(l) = more.remove(n) {
+            *s = Concat::new([vec![s.clone()], l].concat());
+        }
+    }
+    let nodes = files.into_iter().zip(b.marks).map(|((n, s), m)| (n, m, s)).collect();
+    pack(o, &b.head, nodes)
+}
+/// Large files stay on disk.
+fn data_of(o: &mut Out, f: &File) -> Result<Source> {
+    if let ItemSrc::File(p) = &f.src {
+        o.p.start(&f.path);
+        return Ok(FileSource::open(p)?);
+    }
+    Ok(Arc::new(o.load(f)?))
+}
+/// An .assets file with some of its objects replaced.
+fn objects(o: &mut Out, s: &Source, news: Vec<(usize, &File)>, add: &mut dyn FnMut(&str, Vec<u8>) -> Option<u64>) -> Result<Source> {
+    let t = serial(s)?;
+    let ver = numbers(&t.engine);
+    let mut head = s.get(0, t.data as usize)?;
+    let mut order: Vec<usize> = (0..t.recs.len()).collect();
+    order.sort_by_key(|i| t.recs[*i].at);
+    let mut v: Vec<Source> = vec![Arc::new(vec![])];
+    let mut at = 0u64;
+    let news: HashMap<usize, &File> = news.into_iter().collect();
+    for i in order {
+        let r = &t.recs[i];
+        let old = section(s, r.at, r.len);
+        let d: Source = match news.get(&i) {
+            Some(f) if t.big && !f.path.ends_with(".dat") => return msg(format!("{}: files of consoles can only take whole objects", f.path)),
+            Some(f) => {
+                let new = o.load(f)?;
+                Arc::new(object(r, old.get(0, r.len as usize)?, new, &f.path, ver, add)?)
+            }
+            None => old,
+        };
+        let gap = at.next_multiple_of(if t.v >= 22 { 16 } else { 8 }) - at;
+        if gap > 0 {
+            v.push(Arc::new(vec![0; gap as usize]));
+            at += gap;
+        }
+        let (p, l) = (r.pos as usize, d.len());
+        let mut put = |p: usize, b: &[u8]| {
+            let mut b = b.to_vec();
+            if t.big {
+                b.reverse();
+            }
+            head[p..p + b.len()].copy_from_slice(&b);
+        };
+        if t.v >= 22 {
+            put(p, &at.to_le_bytes());
+            put(p + 8, &n32(l)?);
+        } else {
+            put(p, &n32(at)?);
+            put(p + 4, &n32(l)?);
+        }
+        at += l;
+        v.push(d);
+    }
+    let total = t.data + at;
+    if t.v >= 22 {
+        head[24..32].copy_from_slice(&total.to_be_bytes());
+    } else {
+        head[4..8].copy_from_slice(&u32::from_le_bytes(n32(total)?).to_be_bytes());
+    }
+    v[0] = Arc::new(head);
+    Ok(Concat::new(v))
+}
+/// Puts a file back into the object it came from.
+fn object(r: &Rec, d: Vec<u8>, new: Vec<u8>, path: &str, ver: (u32, u32), add: &mut dyn FnMut(&str, Vec<u8>) -> Option<u64>) -> Result<Vec<u8>> {
+    let ext = path.rsplit('.').next().unwrap_or("");
+    if ext == "dat" {
+        return Ok(new);
+    }
+    // Length, bytes, padding in place of those at `p`.
+    let swap = |p: usize, len: usize, new: &[u8]| -> Result<Vec<u8>> {
+        let mut o = d[..p].to_vec();
+        o.extend(n32(new.len() as u64)?);
+        o.extend(new);
+        o.resize(o.len().next_multiple_of(4), 0);
+        o.extend(d.get((p + 4 + len).next_multiple_of(4)..).unwrap_or(b""));
+        Ok(o)
+    };
+    let mut c = Cur::new(&d, false);
+    match r.class {
+        49 => {
+            c.str()?;
+            let p = c.p;
+            swap(p, le32(&d, p) as usize, &new)
+        }
+        128 => {
+            let p = font_at(&d).ok_or_else(|| dat("Font"))?;
+            swap(p, le32(&d, p) as usize, &new)
+        }
+        83 | 329 => {
+            c.p = far_at(&d).ok_or_else(|| dat("AudioClip"))?;
+            let name = text(c.str()?).replace('\\', "/");
+            let p = c.p;
+            let len = new.len() as u64;
+            let Some(at) = add(name.rsplit('/').next().unwrap_or(""), new) else { return msg(format!("{path}: its data is in a file of its own, {name}, beside this one")) };
+            let mut o = d.clone();
+            o.get_mut(p..p + 16).ok_or_else(|| dat("AudioClip"))?.copy_from_slice(&[at.to_le_bytes(), len.to_le_bytes()].concat());
+            Ok(o)
+        }
+        28 => {
+            let whole: Source = Arc::new(d.clone());
+            // Only the header matters here; it is made of the record.
+            let mut spot = None;
+            texture_at(&mut c, &whole, ver, &|_, _, _| None, &mut spot)?;
+            let (p, n) = spot.ok_or_else(|| dat("Texture2D"))?;
+            let old = texture_info(&d, ver)?;
+            let bad_ = || Error::Msg(format!("{path}: the new picture has to have the size, format and number of levels of the old one"));
+            let body: Vec<u8> = match ext {
+                "crn" => new,
+                "dds" => {
+                    let t = dds_kind(&new).ok_or_else(bad_)?;
+                    if t.0 != old.0 || old.1 != Some(t.1) {
+                        return Err(bad_());
+                    }
+                    new[t.2..].to_vec()
+                }
+                "astc" => {
+                    let n = |i: usize| new.get(i..i + 3).map_or(0, |b| b[0] as u32 | (b[1] as u32) << 8 | (b[2] as u32) << 16);
+                    if !new.starts_with(&[0x13, 0xab, 0xa1, 0x5c]) || (n(7), n(10)) != (old.0.0, old.0.1) {
+                        return Err(bad_());
+                    }
+                    new[16..].to_vec()
+                }
+                "ktx" => {
+                    if !new.starts_with(b"\xabKTX 11") || new.len() < 64 || (le32(&new, 36), le32(&new, 40)) != (old.0.0, old.0.1) {
+                        return Err(bad_());
+                    }
+                    let mut o = vec![];
+                    let mut p = 64 + le32(&new, 60) as usize;
+                    while let Some(l) = new.get(p..p + 4).map(|b| le32(b, 0) as usize) {
+                        o.extend(new.get(p + 4..p + 4 + l).ok_or_else(bad_)?);
+                        p += 4 + l.next_multiple_of(4);
+                    }
+                    o
+                }
+                _ => return Err(bad_()),
+            };
+            // As long as before, or the engine reads past the end.
+            if ext != "crn" && body.len() as u64 != old.2 {
+                return Err(bad_());
+            }
+            let mut o = swap(p, n as usize, &body)?;
+            if n == 0 && ver >= (5, 3) {
+                // It lay in a file of its own; now it is here.
+                let k = p + 4 + body.len().next_multiple_of(4);
+                o.truncate(k);
+                o.extend(vec![0; if ver >= (2020, 1) { 16 } else { 12 }]);
+            }
+            Ok(o)
+        }
+        _ => msg(format!("{path}: this object can only be replaced as a whole")),
+    }
+}
+/// Size, a number for the format, and where the picture begins.
+fn dds_kind(h: &[u8]) -> Option<((u32, u32), u32, usize)> {
+    if let Some(t) = super::write::dds(h) {
+        return Some(((t.w, t.h), t.dxgi, t.head));
+    }
+    // Orders of colours without a number: the masks tell them apart.
+    (h.len() >= 128 && h.starts_with(b"DDS ")).then(|| ((le32(h, 16), le32(h, 12)), crc32fast::hash(&h[88..108]) | 1 << 31, 128))
+}
+/// Size, format (DXGI's number, if it has one) and bytes of a texture.
+fn texture_info(d: &[u8], ver: (u32, u32)) -> Result<((u32, u32), Option<u32>, u64)> {
+    let whole: Source = Arc::new(d.to_vec());
+    let size = std::cell::Cell::new(0);
+    let far = |_: &[u8], _: u64, l: u64| -> Option<Source> {
+        size.set(l);
+        Some(Extents::new(&(Arc::new(vec![]) as Source), vec![(0, l, None)], l))
+    };
+    let mut c = Cur::new(d, false);
+    let mut spot = None;
+    let out = texture_at(&mut c, &whole, ver, &far, &mut spot)?;
+    let n = spot.map_or(0, |s| s.1 as u64);
+    let len = if n > 0 { n } else { size.get() };
+    let Some((_, s)) = out else { return Err(dat("Texture2D")) };
+    let h = s.upto(0, 148)?;
+    if let Some(t) = dds_kind(&h) {
+        return Ok((t.0, Some(t.1), len));
+    }
+    if h.len() < 64 {
+        return Ok(((0, 0), None, len));
+    }
+    let n = |i: usize| h[i] as u32 | (h[i + 1] as u32) << 8 | (h[i + 2] as u32) << 16;
+    Ok((if h.starts_with(&[0x13, 0xab, 0xa1, 0x5c]) { (n(7), n(10)) } else if h.starts_with(b"\xabKTX") { (le32(&h, 36), le32(&h, 40)) } else { (0, 0) }, None, len))
+}
+fn pack(o: &mut Out, h: &Head, nodes: Vec<(String, u32, Source)>) -> Result<()> {
+    let be = |v: u64| -> Result<[u8; 4]> { Ok(u32::from_le_bytes(n32(v)?).to_be_bytes()) };
+    let mut b = [h.kind.as_bytes(), &[0], &h.v.to_be_bytes(), h.player.as_bytes(), &[0], h.engine.as_bytes(), &[0]].concat();
+    if h.kind != "UnityFS" {
+        // The list of files, then the files, as one piece.
+        let mut t = be(nodes.len() as u64)?.to_vec();
+        let mut at = (4 + nodes.iter().map(|n| n.0.len() as u64 + 9).sum::<u64>()).next_multiple_of(4);
+        let first = at;
+        for n in &nodes {
+            t.extend(n.0.as_bytes());
+            t.push(0);
+            t.extend(be(at)?);
+            t.extend(be(n.2.len())?);
+            at = (at + n.2.len()).next_multiple_of(4);
+        }
+        t.resize(first as usize, 0);
+        let mut v: Vec<Source> = vec![Arc::new(t)];
+        for n in nodes {
+            let gap = n.2.len().next_multiple_of(4) - n.2.len();
+            v.push(n.2);
+            v.push(Arc::new(vec![0; gap as usize]));
+        }
+        let mut all = Concat::new(v);
+        let full = all.len();
+        if h.kind == "UnityWeb" {
+            check_mem(full)?;
+            let d = all.get(0, full as usize)?;
+            let p = crate::codec::lzma_enc::LzmaProps::level(o.o.level.clamp(1, 9)).reduce(full);
+            let mut z = p.blob().to_vec();
+            z.extend(full.to_le_bytes());
+            z.extend(crate::codec::lzma_enc::lzma_encode_mem(p, &d));
+            all = Arc::new(z);
+        }
+        if h.v >= 4 {
+            b.extend([0; 20]);
+        }
+        let len = b.len() as u64 + 24 + if h.v >= 2 { 4 } else { 0 } + if h.v >= 3 { 4 } else { 0 };
+        let start = len.next_multiple_of(4);
+        for x in [start + all.len(), start, 1, 1, all.len(), full] {
+            b.extend(be(x)?);
+        }
+        if h.v >= 2 {
+            b.extend(be(start + all.len())?);
+        }
+        if h.v >= 3 {
+            b.extend(be(first)?);
+        }
+        b.resize(start as usize, 0);
+        o.put(&b)?;
+        return o.copy(&all).map(|_| ());
+    }
+    const BLOCK: usize = 1 << 17;
+    let mut at = 0u64;
+    let mut dir = (nodes.len() as u32).to_be_bytes().to_vec();
+    let mut v = vec![];
+    for (n, mark, s) in nodes {
+        dir.extend(at.to_be_bytes());
+        dir.extend(s.len().to_be_bytes());
+        dir.extend(mark.to_be_bytes());
+        dir.extend(n.as_bytes());
+        dir.push(0);
+        at += s.len();
+        v.push(s);
+    }
+    let all = Concat::new(v);
+    let count = all.len().div_ceil(BLOCK as u64);
+    // The list is stored as it is, so its length is known before the blocks'.
+    let size = 16 + 4 + count * 10 + dir.len() as u64;
+    let place = b.len() as u64;
+    let round = h.v >= 7 || h.round;
+    let mut p = place + 20;
+    if round {
+        p = p.next_multiple_of(16);
+    }
+    let info = p;
+    p += size;
+    // Room for encryption flags and such is not taken over.
+    let flags = 0x40 | h.flags & 0x200;
+    if flags & 0x200 != 0 {
+        p = p.next_multiple_of(16);
+    }
+    o.zeros(p)?;
+    let mut list = vec![0; 16];
+    list.extend((count as u32).to_be_bytes());
+    let level = o.o.level;
+    let threads = o.o.threads.max(1);
+    let mut r = all.reader(0, all.len());
+    let mut left = all.len();
+    while left > 0 {
+        let mut v = vec![];
+        while v.len() < threads * 4 && left > 0 {
+            let n = left.min(BLOCK as u64);
+            let mut d = vec![0; n as usize];
+            r.read_exact(&mut d)?;
+            left -= n;
+            v.push(d);
+        }
+        let z = each(&v, threads, |d| Ok(if level == 0 { None } else { Some(lz4_block(d, level)).filter(|z| z.len() < d.len()) }))?;
+        for (d, z) in v.iter().zip(z) {
+            let s = z.as_deref().unwrap_or(d);
+            o.put(s)?;
+            list.extend((d.len() as u32).to_be_bytes());
+            list.extend((s.len() as u32).to_be_bytes());
+            list.extend((if z.is_some() { 3u16 } else { 0 }).to_be_bytes());
+            o.p.advance(d.len() as u64)?;
+        }
+    }
+    list.extend(dir);
+    b.extend(o.at.to_be_bytes());
+    b.extend((size as u32).to_be_bytes());
+    b.extend((size as u32).to_be_bytes());
+    b.extend(flags.to_be_bytes());
+    o.patch(0, &b)?;
+    o.patch(info, &list)
 }

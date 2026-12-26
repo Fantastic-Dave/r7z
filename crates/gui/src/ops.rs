@@ -128,6 +128,8 @@ pub fn test(a: &SharedArc, pw: &Arc<PwCell>, want: &[usize], c: &Ctl) -> Result<
 pub struct AddOpts {
     pub path: PathBuf,
     pub kind: String,
+    /// Leave out the names of the folders in `files`.
+    pub inner: bool,
     pub files: Vec<PathBuf>,
     pub w: WriteOpts,
     pub volume: u64,
@@ -139,7 +141,22 @@ pub fn stub() -> Option<PathBuf> {
     let d = std::env::current_exe().ok()?.parent()?.join(if cfg!(windows) { "r7z-sfx.exe" } else { "r7z-sfx" });
     d.is_file().then_some(d)
 }
-pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
+pub fn add(mut o: AddOpts, c: &Ctl) -> Result<Outcome> {
+    let given = o.files.clone();
+    if o.inner {
+        let mut v = vec![];
+        for f in o.files {
+            if f.is_dir() {
+                for e in std::fs::read_dir(&f)? {
+                    v.push(e?.path());
+                }
+            } else {
+                v.push(f);
+            }
+        }
+        v.sort();
+        o.files = v;
+    }
     let mut scan = Scan::new();
     c.file("Looking for files");
     for f in &o.files {
@@ -174,7 +191,7 @@ pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
         let stem = o.path.file_name().unwrap_or_default().to_string_lossy().split('.').next().unwrap_or("a").to_string();
         let e = Entry { path: format!("{stem}.tar"), size: Some(n), mtime: Some(now()), ..Default::default() };
         let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&o.path)?);
-        let r = fmt::create(&o.kind, vec![NewItem { e, src: ItemSrc::File(tar) }], None, &o.w, &mut out, &mut w).and_then(|_| Ok(out.flush()?));
+        let r = fmt::create(&o.kind, vec![NewItem { e, src: ItemSrc::File(tar), was: None }], None, &o.w, &mut out, &mut w).and_then(|_| Ok(out.flush()?));
         drop(out);
         if r.is_err() {
             let _ = std::fs::remove_file(&o.path);
@@ -192,7 +209,7 @@ pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
         size = update::run(&t, Edit::Merge(scan, ac, Box::new(sel)), &mut w)?.size;
     }
     if o.delete && c.st.lock().unwrap().log.is_empty() {
-        for f in &o.files {
+        for f in &given {
             if let Err(e) = trash::delete(f) {
                 c.log(format!("{}: {e}", f.display()));
             }
@@ -202,7 +219,11 @@ pub fn add(o: AddOpts, c: &Ctl) -> Result<Outcome> {
 }
 /// Formats that hold a single file; several go into a tar first.
 pub fn one_file(kind: &str) -> bool {
-    !matches!(kind, "7z" | "zip" | "tar" | "wim")
+    !writable(kind)
+}
+/// Archives that can be changed.
+pub fn writable(kind: &str) -> bool {
+    matches!(kind, "7z" | "zip" | "tar" | "wim") || fmt::is_game(kind)
 }
 /// Delete, rename or add inside an open archive.
 pub fn edit(path: PathBuf, kind: &str, pw: &Arc<PwCell>, e: Edit, c: &Ctl) -> Result<Outcome> {

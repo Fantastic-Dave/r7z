@@ -88,18 +88,23 @@ pub struct Target {
     pub newest_time: bool,
     pub work_dir: Option<PathBuf>,
 }
-fn key(p: &str) -> String {
-    if cfg!(windows) { p.to_lowercase() } else { p.to_string() }
+fn key(p: &str, game: bool) -> String {
+    if game || cfg!(windows) { p.to_lowercase() } else { p.to_string() }
 }
 
 pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
     let mut sum = Summary::default();
+    // Games find files whatever the case, and often need their old order.
+    let game = fmt::is_game(&t.kind);
     let exists = t.path.exists();
     let old: Option<Box<dyn Archive>> = if exists {
         if !t.volumes.is_empty() {
             return msg("Updating of multivolume archives is not implemented");
         }
-        let a = fmt::open_path(&t.path, &t.open, None)?;
+        let mut a = fmt::open_path(&t.path, &t.open, None)?;
+        if a.kind() != t.kind && game {
+            a = fmt::open_path(&t.path, &t.open, Some(&t.kind))?;
+        }
         if a.kind() != t.kind {
             return msg(format!("The archive is {}, not {}", a.kind(), t.kind));
         }
@@ -117,24 +122,27 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
     };
     let olds: &[Entry] = old.as_ref().map_or(&[], |a| a.entries());
     let mut items: Vec<NewItem> = Vec::new();
-    let keep = |i: usize| NewItem { e: olds[i].clone(), src: if olds[i].is_dir || olds[i].anti { ItemSrc::None } else { ItemSrc::Old(i) } };
+    let keep = |i: usize| NewItem { e: olds[i].clone(), src: if olds[i].is_dir || olds[i].anti { ItemSrc::None } else { ItemSrc::Old(i) }, was: None };
     match edit {
         Edit::Merge(scan, ac, sel) => {
             let mut idx: HashMap<String, usize> = HashMap::new();
             for (i, e) in olds.iter().enumerate() {
-                idx.insert(key(&e.path), i);
+                idx.insert(key(&e.path, game), i);
             }
             let mut done = vec![false; olds.len()];
             let mut fresh = Vec::new();
+            let mut swapped: HashMap<usize, NewItem> = HashMap::new();
             let mut seen: HashMap<String, ()> = HashMap::new();
-            for n in scan.items {
-                if seen.insert(key(&n.e.path), ()).is_some() {
+            for mut n in scan.items {
+                let mut place = None;
+                if seen.insert(key(&n.e.path, game), ()).is_some() {
                     continue;
                 }
-                let act = match idx.get(&key(&n.e.path)) {
+                let act = match idx.get(&key(&n.e.path, game)) {
                     None => ac.r,
                     Some(&i) => {
                         done[i] = true;
+                        place = Some(i);
                         let o = &olds[i];
                         // Zip and gzip times are coarse, so allow two seconds.
                         let a = match (o.mtime, n.e.mtime) {
@@ -144,6 +152,12 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
                             (Some(a), Some(b)) => if a > b { ac.x } else { ac.y },
                             _ => ac.w,
                         };
+                        if a == Copy && game {
+                            done[i] = false;
+                            swapped.insert(i, keep(i));
+                            sum.kept += 1;
+                            continue;
+                        }
                         if a == Copy {
                             items.push(keep(i));
                             sum.kept += 1;
@@ -154,10 +168,21 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
                 };
                 if act == Compress {
                     sum.added += 1;
+                    if let Some(i) = place.filter(|_| game) {
+                        n.was = Some(i);
+                        // The name keeps the letters it had.
+                        n.e.path = olds[i].path.clone();
+                        swapped.insert(i, n);
+                        continue;
+                    }
                     fresh.push(n);
                 }
             }
             for i in 0..olds.len() {
+                if let Some(n) = swapped.remove(&i) {
+                    items.push(n);
+                    continue;
+                }
                 if done[i] {
                     continue;
                 }
@@ -171,7 +196,7 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
                         let mut e = olds[i].clone();
                         e.anti = true;
                         e.size = Some(0);
-                        items.push(NewItem { e, src: ItemSrc::None });
+                        items.push(NewItem { e, src: ItemSrc::None, was: None });
                     }
                     Ignore => sum.removed += 1,
                 }
@@ -203,6 +228,8 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
         }
         Edit::Comment => items = (0..olds.len()).map(keep).collect(),
     }
+    // Files on disk may turn out unreadable; what the archive had may not.
+    let files = items.iter().filter(|i| matches!(i.src, ItemSrc::Old(_))).count();
     let newest = items.iter().filter(|i| !i.e.is_dir).filter_map(|i| i.e.mtime).max();
 
     if !t.volumes.is_empty() {
@@ -248,6 +275,20 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
             drop(f);
             let _ = fs::remove_file(&tmp);
             return Err(e);
+        }
+    }
+    if game {
+        // Look at the result before the old archive goes. Damage that nobody
+        // noticed in the old one can make the new one unusable.
+        let mut o = t.open.clone();
+        if let Some(p) = &t.opts.password {
+            o.password = OpenOpts::with_password(p).password;
+        }
+        let ok = fmt::open_as(&tmp, name.clone(), &o, Some(&t.kind)).is_ok_and(|a| a.warnings().is_empty() && a.entries().iter().filter(|e| !e.is_dir).count() >= files);
+        if !ok {
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            return msg("the new archive could not be read back, so nothing was changed; the old one may be damaged");
         }
     }
     if t.newest_time {

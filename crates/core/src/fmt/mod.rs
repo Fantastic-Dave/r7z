@@ -3,6 +3,7 @@ pub mod disc;
 pub mod disk;
 pub mod fs;
 pub mod games;
+pub mod write;
 pub mod games2;
 pub mod mpq;
 pub mod unity;
@@ -204,7 +205,7 @@ pub static FORMATS: &[Format] = &[
     f!("LZFSE", &["lzfse", "lzvn"], false, Some(|h| at(h, 0, b"bvx2") || at(h, 0, b"bvx1") || at(h, 0, b"bvxn") || at(h, 0, b"bvx-")), more::open_lzfse),
     f!("Mar", &["mar"], false, Some(|h| at(h, 0, b"MAR1")), more::open_mar),
     f!("Warc", &["warc"], false, Some(|h| at(h, 0, b"WARC/")), more::open_warc),
-    f!("Rpf", &["rpf"], false, Some(rpf::is_rpf7), rpf::open_rpf7),
+    f!("Rpf", &["rpf"], true, Some(rpf::is_rpf7), rpf::open_rpf7),
     f!("Rpf6", &["rpf"], false, Some(rpf::is_rpf6), rpf::open_rpf6),
     f!("Rpf8", &["rpf"], false, Some(rpf::is_rpf8), rpf::open_rpf8),
     f!("Rpf9", &["rpf"], false, Some(rpf::is_rpf9), rpf::open_rpf9),
@@ -212,28 +213,28 @@ pub static FORMATS: &[Format] = &[
     f!("RpfImg", &["img"], false, Some(|_| false), rpf::open_img),
     f!("IoStore", &["utoc"], false, Some(unreal::is_utoc), unreal::open_utoc),
     f!("Ucas", &["ucas"], false, None, unreal::open_ucas),
-    f!("UnrealPak", &["pak"], false, Some(|_| false), unreal::open_pak),
-    f!("Mpq", &["mpq", "w3m", "w3x", "scm", "scx", "sc2map", "sc2mod", "sc2replay", "s2ma"], false, Some(mpq::is_mpq), mpq::open),
-    f!("Fallout", &["dat"], false, None, games2::open_fallout),
-    f!("RenPy", &["rpa"], false, Some(games2::is_rpa), games2::open_rpa),
-    f!("RpgMaker", &["rgssad", "rgss2a", "rgss3a"], false, Some(games2::is_rgss), games2::open_rgss),
-    f!("GameMaker", &["win", "unx", "ios", "droid"], false, Some(games2::is_gamemaker), games2::open_gamemaker),
-    f!("Larian", &["pak", "lsv"], false, Some(|h| at(h, 0, b"LSPK")), games2::open_lspk),
-    f!("Witcher", &["bundle"], false, Some(|h| at(h, 0, b"POTATO70")), games2::open_witcher),
-    f!("Cyberpunk", &["archive"], false, Some(|h| at(h, 0, b"RDAR")), games2::open_cyberpunk),
-    f!("REEngine", &["pak"], false, Some(|h| at(h, 0, b"KPKA")), games2::open_re),
-    f!("Unity", &["unity3d", "bundle", "ab", "assetbundle"], false, Some(unity::is_bundle), unity::open),
-    f!("UnityFS", &[], false, Some(|_| false), unity::open_raw),
-    f!("UnityAssets", &["assets"], false, Some(|_| false), unity::open_assets),
-    f!("UnityWebData", &["data"], false, Some(|h| at(h, 0, b"UnityWebData1.0\0")), unity::open_web),
-    f!("Pak", &["pak"], false, Some(|h| at(h, 0, b"PACK")), games::open_pak),
-    f!("Wad", &["wad"], false, Some(games::is_wad), games::open_wad),
-    f!("Grp", &["grp"], false, Some(|h| at(h, 0, b"KenSilverman")), games::open_grp),
-    f!("Vpk", &["vpk"], false, Some(|h| le32(h, 0) == 0x55aa1234), games::open_vpk),
-    f!("GtaImg", &["img"], false, Some(|h| at(h, 0, b"VER2")), games::open_img),
-    f!("Pck", &["pck"], false, Some(|h| at(h, 0, b"GDPC")), games::open_pck),
-    f!("Bsa", &["bsa"], false, Some(|h| at(h, 0, b"BSA\0") || at(h, 0, &[0, 1, 0, 0])), games::open_bsa),
-    f!("Ba2", &["ba2"], false, Some(|h| at(h, 0, b"BTDX")), games::open_ba2),
+    f!("UnrealPak", &["pak"], true, Some(|_| false), unreal::open_pak),
+    f!("Mpq", &["mpq", "w3m", "w3x", "scm", "scx", "sc2map", "sc2mod", "sc2replay", "s2ma"], true, Some(mpq::is_mpq), mpq::open),
+    f!("Fallout", &["dat"], true, None, games2::open_fallout),
+    f!("RenPy", &["rpa"], true, Some(games2::is_rpa), games2::open_rpa),
+    f!("RpgMaker", &["rgssad", "rgss2a", "rgss3a"], true, Some(games2::is_rgss), games2::open_rgss),
+    f!("GameMaker", &["win", "unx", "ios", "droid"], true, Some(games2::is_gamemaker), games2::open_gamemaker),
+    f!("Larian", &["pak", "lsv"], true, Some(|h| at(h, 0, b"LSPK")), games2::open_lspk),
+    f!("Witcher", &["bundle"], true, Some(|h| at(h, 0, b"POTATO70")), games2::open_witcher),
+    f!("Cyberpunk", &["archive"], true, Some(|h| at(h, 0, b"RDAR")), games2::open_cyberpunk),
+    f!("REEngine", &["pak"], true, Some(|h| at(h, 0, b"KPKA")), games2::open_re),
+    f!("Unity", &["unity3d", "bundle", "ab", "assetbundle"], true, Some(unity::is_bundle), unity::open),
+    f!("UnityFS", &[], true, Some(|_| false), unity::open_raw),
+    f!("UnityAssets", &["assets"], true, Some(|_| false), unity::open_assets),
+    f!("UnityWebData", &["data"], true, Some(|h| at(h, 0, b"UnityWebData1.0\0")), unity::open_web),
+    f!("Pak", &["pak"], true, Some(|h| at(h, 0, b"PACK")), games::open_pak),
+    f!("Wad", &["wad"], true, Some(games::is_wad), games::open_wad),
+    f!("Grp", &["grp"], true, Some(|h| at(h, 0, b"KenSilverman")), games::open_grp),
+    f!("Vpk", &["vpk"], true, Some(|h| le32(h, 0) == 0x55aa1234), games::open_vpk),
+    f!("GtaImg", &["img"], true, Some(|h| at(h, 0, b"VER2")), games::open_img),
+    f!("Pck", &["pck"], true, Some(|h| at(h, 0, b"GDPC")), games::open_pck),
+    f!("Bsa", &["bsa"], true, Some(|h| at(h, 0, b"BSA\0") || at(h, 0, &[0, 1, 0, 0])), games::open_bsa),
+    f!("Ba2", &["ba2"], true, Some(|h| at(h, 0, b"BTDX")), games::open_ba2),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
@@ -351,7 +352,12 @@ fn descend(mut a: Box<dyn Archive>, o: &OpenOpts) -> Box<dyn Archive> {
 /// Detect the format and open. `force` limits it to one format.
 pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
     if let Some(n) = force.filter(|n| !matches!(*n, "*" | "#")) {
-        let f = by_name(n).ok_or_else(|| Error::Msg(format!("Unknown archive type: {n}")))?;
+        let mut f = by_name(n).ok_or_else(|| Error::Msg(format!("Unknown archive type: {n}")))?;
+        if f.name == "Rpf" {
+            // One name for all versions.
+            let h = src.upto(0, 72 << 10)?;
+            f = FORMATS.iter().find(|f| f.name.starts_with("Rpf") && f.sig.is_some_and(|s| s(&h))).unwrap_or(f);
+        }
         return guard(|| (f.open)(src, o));
     }
     let h = src.upto(0, 72 << 10)?;
@@ -423,7 +429,10 @@ pub fn open(src: Source, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Ar
 /// Open a file by path, joining split volumes and giving multi-volume
 /// formats access to their siblings.
 pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
-    let name = p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    open_as(p, p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), o, force)
+}
+/// Opens a file as if it were called `name`.
+pub(crate) fn open_as(p: &std::path::Path, name: String, o: &OpenOpts, force: Option<&str>) -> Result<Box<dyn Archive>> {
     let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     let mut o = o.clone();
     o.name = name.clone();
@@ -476,6 +485,10 @@ pub fn open_path(p: &std::path::Path, o: &OpenOpts, force: Option<&str>) -> Resu
     open(src, &o, force)
 }
 
+/// Formats written by the code for games.
+pub fn is_game(kind: &str) -> bool {
+    write::KINDS.contains(&kind)
+}
 pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &WriteOpts, w: &mut dyn WriteSeek, p: &mut dyn Progress) -> Result<()> {
     match kind {
         "7z" => sevenz_w::create(items, old, o, w, p),
@@ -483,6 +496,7 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "tar" => tar::create(items, old, o, w, p),
         "wim" => wim::create(items, old, o, w, p),
         "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip" => single::write(kind, items, old, o, w, p),
+        _ if is_game(kind) => write::create(kind, items, old, o, w, p),
         _ => unsup(format!("creating {kind} archives")),
     }
 }

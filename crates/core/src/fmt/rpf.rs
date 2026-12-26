@@ -44,6 +44,11 @@ struct Rpf {
     props: Vec<(String, String)>,
     tfit: Option<Arc<Tfit>>,
     nine: Option<Nine>,
+    raw: HashMap<usize, Raw>,
+}
+/// Version of an archive, and its files as they are stored.
+pub(super) fn stored(a: &dyn Archive) -> Option<(&'static str, &HashMap<usize, Raw>)> {
+    a.as_any().downcast_ref::<Rpf>().map(|r| (r.kind, &r.raw))
 }
 impl Archive for Rpf {
     arc_basics!("Rpf");
@@ -133,10 +138,18 @@ impl Read for XLzx {
 struct Build {
     f: Files,
     recs: Vec<Option<Rec>>,
+    raw: HashMap<usize, Raw>,
 }
 impl Build {
+    /// Keeps the last file's record and stored form: 1 packed, 2 a resource.
+    fn keep(&mut self, code: u64, x: &[u32]) {
+        let i = self.recs.len() - 1;
+        if let Some(Some(r)) = self.recs.last() {
+            self.raw.insert(i, Raw { src: r.src.clone(), size: r.size, code, x: x.iter().flat_map(|x| x.to_le_bytes()).collect() });
+        }
+    }
     fn new() -> Self {
-        Build { f: Files::new("Rpf"), recs: vec![] }
+        Build { f: Files::new("Rpf"), recs: vec![], raw: HashMap::new() }
     }
     fn file(&mut self, path: &str, size: u64, src: Source, packed: u64, pack: Pack) -> &mut Entry {
         self.recs.push(Some(Rec { src, size, pack }));
@@ -158,7 +171,7 @@ impl Build {
         self.recs.push(None);
     }
     fn done(self, kind: &'static str, props: Vec<(String, String)>) -> Rpf {
-        Rpf { kind, items: self.f.a.items, recs: self.recs, props, tfit: None, nine: None }
+        Rpf { kind, items: self.f.a.items, recs: self.recs, props, tfit: None, nine: None, raw: self.raw }
     }
 }
 /// What every version with folders boils down to.
@@ -323,7 +336,9 @@ pub fn open_old(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         if let Some(k) = &files {
             src = Arc::new(Plain { src, key: k.clone() });
         }
+        let code = if matches!(pack, Pack::Deflate) { 1 } else if v > 0 && e[3] >> 31 != 0 { 2 } else { 0 };
         b.file(&p, size, src, len, pack).encrypted = files.is_some();
+        b.keep(code, &e);
         Ok(())
     })?;
     Ok(Box::new(b.done(["RPF0", "", "RPF2", "RPF3", "RPF4"][v as usize], props)))
@@ -350,6 +365,7 @@ fn img3(s: Source, mut h: Vec<u8>, key: Option<Arc<dyn Ecb>>) -> Result<Box<dyn 
         let l = ((le16(e, 12) as u64) << 11).saturating_sub((le16(e, 14) & 0x7ff) as u64);
         let name = names.next().ok_or_else(|| dat("IMG3 names"))?;
         b.file(&text(&name[..name.len().min(512)]), l, part(&s, (le32(e, 8) as u64) << 11, l), l, Pack::Stored);
+        b.keep(0, &[le32(e, 0), le32(e, 4), le32(&h, 4), le16(&h, 18) as u32]);
     }
     let props = if key.is_some() { vec![("Encryption".into(), "AES-256 (table)".into())] } else { vec![] };
     Ok(Box::new(b.done("IMG3", props)))
@@ -437,6 +453,7 @@ pub fn open_rpf6(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         if time != 0 {
             x.mtime = Some(from_unix(time as i64 + 12_591_158_400 - 11_644_473_600, 0));
         }
+        b.keep(if e[3] >> 31 != 0 { 2 } else { (e[3] >> 30 & 1) as u64 }, &[&e[..], &[time]].concat());
         Ok(())
     })?;
     Ok(Box::new(b.done("RPF6", props)))
@@ -547,6 +564,9 @@ pub fn open_rpf7(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             }
             let l = src.len() + 16;
             out.file(&p, body + 16, Concat::new(vec![Arc::new(h), src]), l, Pack::Stored).encrypted = enc;
+            if !be {
+                out.keep(2, &[x, y]);
+            }
             return Ok(());
         }
         let size = x as u64;
@@ -565,6 +585,9 @@ pub fn open_rpf7(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             _ => Pack::Deflate,
         };
         out.file(&p, size, src, len, pack).encrypted = enc;
+        if !lzx {
+            out.keep(packed as u64, &[x, y]);
+        }
         Ok(())
     })?;
     let mut props = vec![];
