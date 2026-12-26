@@ -173,6 +173,9 @@ pub fn add(mut o: AddOpts, c: &Ctl) -> Result<Outcome> {
     let bytes: u64 = scan.items.iter().filter_map(|i| i.e.size).sum();
     c.total(bytes);
     let single = one_file(&o.kind);
+    if fmt::is_single(&o.kind) && (scan.items.len() != 1 || scan.items[0].e.is_dir) {
+        return Err(Error::Msg("This format holds one file only".into()));
+    }
     let mut w = c.clone();
     let size;
     if single && (scan.items.len() != 1 || scan.items[0].e.is_dir) {
@@ -219,11 +222,11 @@ pub fn add(mut o: AddOpts, c: &Ctl) -> Result<Outcome> {
 }
 /// Formats that hold a single file; several go into a tar first.
 pub fn one_file(kind: &str) -> bool {
-    !writable(kind)
+    matches!(kind, "gzip" | "bzip2" | "xz" | "zstd" | "lz4" | "brotli" | "lzip" | "lz5" | "lizard" | "lzma" | "bzip3" | "snappy")
 }
 /// Archives that can be changed.
 pub fn writable(kind: &str) -> bool {
-    matches!(kind, "7z" | "zip" | "tar" | "wim") || fmt::is_game(kind)
+    matches!(kind, "7z" | "zip" | "tar" | "wim") || fmt::is_game(kind) && !fmt::is_single(kind)
 }
 /// Delete, rename or add inside an open archive.
 pub fn edit(path: PathBuf, kind: &str, pw: &Arc<PwCell>, e: Edit, c: &Ctl) -> Result<Outcome> {

@@ -13,9 +13,10 @@ const WIDTHS: [f32; 6] = [0.0, 158.0, 150.0, 92.0, 92.0, 120.0];
 pub struct Look {
     pub theme: ThemePreference,
     pub hidden: bool,
-    icons: bool,
-    pane: bool,
-    recent: Vec<PathBuf>,
+    pub icons: bool,
+    pub pane: bool,
+    pub recent: Vec<PathBuf>,
+    pub set: Prefs,
     size: [f32; 2],
     cols: [f32; 6],
     saved: String,
@@ -47,6 +48,7 @@ impl Look {
             icons: false,
             pane: false,
             recent: vec![],
+            set: Prefs::default(),
             size: [1100.0, 700.0],
             cols: WIDTHS,
             saved: String::new(),
@@ -80,7 +82,7 @@ impl Look {
                         *c = if x == 0.0 { 0.0 } else { x.clamp(50.0, 3000.0) };
                     }
                 }
-                _ => {}
+                k => l.set.read(k, v),
             }
         }
         l
@@ -97,6 +99,7 @@ impl Look {
         let theme = match self.theme { ThemePreference::Light => "light", ThemePreference::Dark => "dark", _ => "system" };
         let c: Vec<String> = self.cols.iter().map(|c| format!("{c:.0}")).collect();
         let mut s = format!("theme={theme}\nhidden={}\nicons={}\npane={}\nwindow={:.0},{:.0}\ncolumns={}\n", self.hidden as u8, self.icons as u8, self.pane as u8, self.size[0], self.size[1], c.join(","));
+        s += &self.set.text();
         for r in &self.recent {
             s += &format!("recent={}\n", r.display());
         }
@@ -121,6 +124,9 @@ impl Look {
         }
     }
     pub fn opened(&mut self, p: &Path) {
+        if !self.set.remember {
+            return;
+        }
         self.recent.retain(|r| r != p);
         self.recent.insert(0, p.into());
         self.recent.truncate(10);
@@ -279,7 +285,7 @@ impl App {
             }
             Act::Quick(k) => {
                 let f = self.picked_paths();
-                if let (false, Dlg::Add(d)) = (f.is_empty(), if f.is_empty() { return } else { add_dlg(f.clone(), k) }) {
+                if let (false, Dlg::Add(d)) = (f.is_empty(), if f.is_empty() { return } else { add_dlg(f.clone(), k, &self.look.set) }) {
                     self.start_add(ctx, &d);
                 }
             }
@@ -367,7 +373,7 @@ impl App {
     }
 
     // --------------------------------------------------- tabs and title bar
-    fn strip(&mut self, ui: &mut Ui) {
+    pub fn strip(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let p = of(ui);
         let all = ui.max_rect();
@@ -753,15 +759,8 @@ impl App {
         if item(ui, Some(Ic::Gauge), "Benchmark", "", true) {
             self.run(&ctx, "Benchmark", ops::bench);
         }
-        if cfg!(windows) {
-            let on = shell::registered();
-            if item(ui, on.then_some(Ic::Check), "Show in Explorer's right-click menu", "", true) {
-                self.status = match if on { shell::unregister() } else { shell::register() } {
-                    Ok(()) if on => "Removed from the right-click menu".into(),
-                    Ok(()) => "Added to the right-click menu (Windows 11: under Show more options)".into(),
-                    Err(e) => e.to_string(),
-                };
-            }
+        if item(ui, Some(Ic::Settings), "Settings", "Ctrl+,", true) {
+            self.settings = Some(Settings::new(0));
         }
         if item(ui, None, "About r7z", "", true) {
             self.dlg = Some(Dlg::About);
@@ -1377,7 +1376,9 @@ impl App {
         // These work from the search box as well.
         let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
         let (alt, ctrl, both) = (Modifiers::ALT, Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT);
-        if hit(both, Key::N) {
+        if hit(ctrl, Key::Comma) {
+            self.settings = Some(Settings::new(0));
+        } else if hit(both, Key::N) {
             self.new_folder();
         } else if hit(ctrl, Key::T) {
             self.new_tab(PathBuf::new());
@@ -1545,6 +1546,13 @@ impl eframe::App for App {
         }
         self.look.scripts.need(&ctx, self.rows.iter().map(|r| &*r.name));
         self.edges(&ctx);
+        if self.settings.is_some() {
+            self.settings_ui(ui);
+            self.dialogs(&ctx);
+            self.job_ui(&ctx);
+            self.look.save();
+            return;
+        }
         self.keys(&ctx);
         let drop: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
         if !drop.is_empty() && self.job.is_none() && self.dlg.is_none() {
@@ -1553,7 +1561,7 @@ impl eframe::App for App {
             } else if drop.len() == 1 && drop[0].is_file() && is_arc(&drop[0].to_string_lossy()) {
                 self.open_from(&ctx, drop[0].clone());
             } else {
-                self.dlg = Some(add_dlg(drop, 0));
+                self.dlg = Some(add_dlg(drop, self.look.set.kind, &self.look.set));
             }
         }
         let p = of(ui);

@@ -595,7 +595,7 @@ pub fn open_cpk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = cpk_table(&s, 0, b"CPK ")?;
     let (toc, content) = (h.num(0, "TocOffset"), h.num(0, "ContentOffset"));
     let mut m = Mixed::new("Cpk");
-    let mut put = |m: &mut Mixed, name: &str, at: u64, z: u64, size: u64, id: u64| {
+    let put = |m: &mut Mixed, name: &str, at: u64, z: u64, size: u64, id: u64| {
         let p = part(&s, at, z);
         if z == size || !p.upto(0, 8).is_ok_and(|b| b == b"CRILAYLA") {
             m.plain(name, p.clone());

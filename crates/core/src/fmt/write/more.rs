@@ -223,7 +223,7 @@ fn u8_(o: &mut Out, v: Vec<File>) -> Result<()> {
         file: usize,
     }
     fn walk(t: &Tree, up: u32, l: &mut Vec<N>, names: &mut Vec<u8>) {
-        let mut add = |n: &str, names: &mut Vec<u8>| {
+        let add = |n: &str, names: &mut Vec<u8>| {
             let a = names.len() as u32;
             names.extend(n.bytes());
             names.push(0);
@@ -1028,7 +1028,7 @@ fn psarc(o: &mut Out, v: Vec<File>) -> Result<()> {
     let toc = 32 + 30 * (v.len() as u64 + 1) + total * 2;
     o.zeros(toc)?;
     let level = o.o.level;
-    let mut pack = |o: &mut Out, r: &mut dyn Read, z: &mut Vec<u16>| -> Result<u64> {
+    let pack = |o: &mut Out, r: &mut dyn Read, z: &mut Vec<u16>| -> Result<u64> {
         let mut n = 0;
         loop {
             let b = read_chunk(r, BS * 16)?;

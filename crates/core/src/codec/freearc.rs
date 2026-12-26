@@ -1377,7 +1377,7 @@ pub fn tta(mut r: ByteIn) -> Rd {
 fn tta_frame(b: &[u8], p: &mut usize, len: usize) -> Result<Vec<i32>> {
     let e = || dat("TTA");
     let bit = |p: usize| b.get(p / 8).map(|x| x >> (p % 8) & 1).ok_or_else(e);
-    let mut num = |p: &mut usize, n: u32| -> Result<u32> {
+    let num = |p: &mut usize, n: u32| -> Result<u32> {
         let mut v = 0;
         for i in 0..n {
             v |= (bit(*p)? as u32) << i;

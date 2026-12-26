@@ -174,7 +174,7 @@ fn step(m: &str, r: Rd, o: &OpenOpts) -> Result<Rd> {
             let mut first = true;
             let o = o.clone();
             fa::Pull::new(move |out| {
-                let mut w = |r: &mut ByteIn| -> Result<u32> {
+                let w = |r: &mut ByteIn| -> Result<u32> {
                     let mut b = [0; 4];
                     r.read_exact(&mut b)?;
                     Ok(le32(&b, 0))

@@ -49,6 +49,7 @@ pub enum Ic {
     Hash,
     Gauge,
     Tab,
+    Settings,
 }
 /// Thin lines on a grid of 20, one part of some in the accent colour.
 pub fn line(p: &Painter, r: Rect, i: Ic, pal: &Pal, on: bool) {
@@ -253,6 +254,14 @@ pub fn line(p: &Painter, r: Rect, i: Ic, pal: &Pal, on: bool) {
         Ic::Gauge => {
             arc(10.0, 12.0, 7.0, -205.0, 25.0, ink);
             l(&[(10.0, 12.0), (13.5, 7.5)], hot);
+        }
+        Ic::Settings => {
+            for k in 0..8 {
+                let t = (k as f32 * 45.0).to_radians();
+                l(&[(10.0 + 5.6 * t.cos(), 10.0 + 5.6 * t.sin()), (10.0 + 7.8 * t.cos(), 10.0 + 7.8 * t.sin())], ink);
+            }
+            o(10.0, 10.0, 5.4, ink);
+            o(10.0, 10.0, 2.2, hot);
         }
         Ic::Tab => {
             l(&[(2.5, 15.5), (2.5, 6.0), (4.0, 4.5), (9.5, 4.5), (11.0, 6.0), (11.0, 8.0), (17.5, 8.0), (17.5, 15.5), (2.5, 15.5)], ink);

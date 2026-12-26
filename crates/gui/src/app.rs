@@ -4,7 +4,9 @@ use crate::look;
 use crate::jobs::*;
 use crate::ops::{self, group, human, AddOpts};
 use crate::{shell, sys};
+mod settings;
 mod view;
+use settings::{Prefs, Settings};
 pub use view::window_size;
 use eframe::egui::*;
 use r7z_core::arc::*;
@@ -106,6 +108,10 @@ struct AddDlg {
     /// Leave out the name of the chosen folder.
     inner: bool,
     mount: String,
+    /// Of a disc: its name, and the files in it that start a computer.
+    disc: [String; 3],
+    /// Recovery data, in percent.
+    spare: u32,
     files: Vec<PathBuf>,
 }
 /// What the Compress window can make.
@@ -121,7 +127,7 @@ impl Kind {
     }
     /// Whether the level means anything.
     fn packs(&self) -> bool {
-        !matches!(self.kind, "tar" | "wim" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
+        !matches!(self.kind, "tar" | "Par2" | "Sarc" | "Narc" | "U8" | "Nsp" | "Pbp" | "TotalWar" | "Iso" | "Xiso" | "Wux" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
     }
 }
 const fn k(label: &'static str, ext: &'static str) -> Kind {
@@ -130,7 +136,8 @@ const fn k(label: &'static str, ext: &'static str) -> Kind {
 const fn g(label: &'static str, kind: &'static str, ext: &'static str, set: &'static [(&'static str, &'static str)]) -> Kind {
     Kind { label, kind, ext, set }
 }
-const PLAIN: usize = 13;
+/// Where a new group starts in the list below.
+const GROUPS: [(usize, &str); 2] = [(16, "Disc images"), (23, "For games")];
 const KINDS: &[Kind] = &[
     k("7z", "7z"),
     k("zip", "zip"),
@@ -145,6 +152,16 @@ const KINDS: &[Kind] = &[
     k("lz5", "lz5"),
     k("lizard", "liz"),
     k("wim", "wim"),
+    k("bzip3", "bz3"),
+    k("snappy", "sz"),
+    g("Recovery data (par2)", "Par2", "par2", &[]),
+    g("ISO disc image", "Iso", "iso", &[]),
+    g("Xbox disc (iso)", "Xiso", "iso", &[]),
+    g("PSP, PS2 (cso)", "Cso", "cso", &[]),
+    g("PSP, PS2 (zso)", "Cso", "zso", &[("kind", "zso")]),
+    g("PSP (dax)", "Dax", "dax", &[]),
+    g("GameCube, Wii (gcz)", "Gcz", "gcz", &[]),
+    g("Wii U (wux)", "Wux", "wux", &[]),
     g("Skyrim Special Edition (bsa)", "Bsa", "bsa", &[("ver", "105")]),
     g("Skyrim, Fallout 3, New Vegas (bsa)", "Bsa", "bsa", &[("ver", "104")]),
     g("Oblivion (bsa)", "Bsa", "bsa", &[("ver", "103")]),
@@ -185,6 +202,29 @@ const KINDS: &[Kind] = &[
     g("RPG Maker VX Ace (rgss3a)", "RpgMaker", "rgss3a", &[("ver", "3")]),
     g("RPG Maker VX (rgss2a)", "RpgMaker", "rgss2a", &[("ver", "1")]),
     g("RPG Maker XP (rgssad)", "RpgMaker", "rgssad", &[("ver", "1")]),
+    g("Total War: Warhammer II, III (pack)", "TotalWar", "pack", &[("ver", "5")]),
+    g("Total War: Rome II to Warhammer (pack)", "TotalWar", "pack", &[("ver", "4")]),
+    g("Total War: Shogun 2 (pack)", "TotalWar", "pack", &[("ver", "3")]),
+    g("Total War: Empire, Napoleon (pack)", "TotalWar", "pack", &[("ver", "0")]),
+    g("Dark Souls 2 to Elden Ring (bnd)", "FromSoft", "bnd", &[("ver", "4")]),
+    g("Demon's Souls, Dark Souls (bnd)", "FromSoft", "bnd", &[("ver", "3")]),
+    g("FromSoftware, one file (dcx)", "Dcx", "dcx", &[]),
+    g("The Sims 4 (package)", "Dbpf", "package", &[("ver", "2.1")]),
+    g("The Sims 3 (package)", "Dbpf", "package", &[("ver", "2.0")]),
+    g("The Sims 2 (package)", "Dbpf", "package", &[("ver", "1.1")]),
+    g("SimCity 4 (dat)", "Dbpf", "dat", &[("ver", "1.0")]),
+    g("League of Legends (wad)", "Riot", "wad.client", &[]),
+    g("Minecraft region (mca)", "Minecraft", "mca", &[]),
+    g("CRI, many Japanese games (cpk)", "Cpk", "cpk", &[]),
+    g("Kirikiri visual novels (xp3)", "Xp3", "xp3", &[]),
+    g("PlayStation 3, 4 (psarc)", "Psarc", "psarc", &[]),
+    g("PSP package (pbp)", "Pbp", "pbp", &[]),
+    g("Nintendo Switch (sarc)", "Sarc", "sarc", &[("kind", "little")]),
+    g("Nintendo Wii U (sarc)", "Sarc", "sarc", &[("kind", "big")]),
+    g("Nintendo Switch package (nsp)", "Nsp", "nsp", &[]),
+    g("Nintendo Wii (arc)", "U8", "arc", &[]),
+    g("Nintendo DS (narc)", "Narc", "narc", &[]),
+    g("Nintendo, one file (szs)", "Yaz0", "szs", &[]),
 ];
 const LEVELS: [(u32, &str); 6] = [(0, "Store"), (1, "Fastest"), (3, "Fast"), (5, "Normal"), (7, "Maximum"), (9, "Ultra")];
 const DICTS: [u32; 13] = [0, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
@@ -203,6 +243,7 @@ enum Dlg {
     Delete(Vec<String>),
     Launch(usize, String),
     About,
+    Types(settings::Types),
 }
 pub struct App {
     dir: PathBuf,
@@ -239,6 +280,7 @@ pub struct App {
     typing: Option<bool>,
     find: bool,
     look: view::Look,
+    settings: Option<Settings>,
 }
 
 impl App {
@@ -248,6 +290,7 @@ impl App {
         sys::round(cc);
         let look = view::Look::load();
         ctx.set_theme(look.theme);
+        ctx.set_zoom_factor(look.set.zoom as f32 / 100.0);
         let mut a = App {
             dir: PathBuf::new(),
             levels: vec![],
@@ -278,6 +321,7 @@ impl App {
             typing: None,
             find: false,
             look,
+            settings: None,
         };
         let first = files.first().and_then(|f| std::path::absolute(f).ok());
         if matches!(verb, "" | "--open") {
@@ -288,6 +332,13 @@ impl App {
                     a.dir = f.parent().map(|p| p.to_path_buf()).unwrap_or_default();
                     a.open_disk(ctx, f);
                 }
+            } else {
+                a.dir = match a.look.set.start {
+                    1 => Some(a.look.set.last.clone()).filter(|d| d.is_dir()),
+                    2 => sys::known(1),
+                    _ => None,
+                }
+                .unwrap_or_default();
             }
         } else if let Some(f) = first {
             a.dir = f.parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -301,13 +352,13 @@ impl App {
     }
     fn verb(&mut self, ctx: &Context, verb: &str, files: Vec<PathBuf>) {
         match verb {
-            "--extract" => self.dlg = Some(extract_dlg(What::Files(files.clone()), &self.dir, &files)),
-            "--extract-here" => self.extract_files(ctx, files, None, true, Overwrite::Ask, true),
-            "--extract-to" => self.extract_files(ctx, files, Some(PathBuf::new()), true, Overwrite::Ask, true),
+            "--extract" => self.dlg = Some(extract_dlg(What::Files(files.clone()), &self.dir, &files, &self.look.set)),
+            "--extract-here" => self.extract_files(ctx, files, None, true, self.look.set.overwrite(), self.look.set.zone),
+            "--extract-to" => self.extract_files(ctx, files, Some(PathBuf::new()), true, self.look.set.overwrite(), self.look.set.zone),
             "--test" => self.test_files(ctx, files),
-            "--add" => self.dlg = Some(add_dlg(files, 0)),
+            "--add" => self.dlg = Some(add_dlg(files, self.look.set.kind, &self.look.set)),
             "--add-7z" | "--add-zip" => {
-                let Some(Dlg::Add(d)) = Some(add_dlg(files, (verb == "--add-zip") as usize)) else { return };
+                let Some(Dlg::Add(d)) = Some(add_dlg(files, (verb == "--add-zip") as usize, &self.look.set)) else { return };
                 self.start_add(ctx, &d);
             }
             "--hash" => self.run(ctx, "Checksums", move |c| ops::hash(&files, c)),
@@ -337,6 +388,7 @@ impl App {
             self.look.refresh();
         } else {
             self.addr = self.dir.display().to_string();
+            self.look.set.last = self.dir.clone();
             match std::fs::read_dir(&self.dir) {
                 Ok(d) => {
                     for e in d.flatten() {
@@ -624,7 +676,7 @@ impl App {
                 if f.is_empty() {
                     self.status = "Select the files to add first".into();
                 } else {
-                    self.dlg = Some(add_dlg(f, 0));
+                    self.dlg = Some(add_dlg(f, self.look.set.kind, &self.look.set));
                 }
             }
             Ic::Extract if inside => {
@@ -632,14 +684,14 @@ impl App {
                 let name = ops::own_folder(Path::new(&self.levels[0].o.title)).to_string_lossy().into_owned();
                 let whole = self.sel.is_empty() && l.sub.is_empty();
                 let out = if whole { self.dir.join(name) } else { self.dir.clone() };
-                self.dlg = Some(extract_dlg(What::Items(self.items(), l.sub.clone()), &out, &[]));
+                self.dlg = Some(extract_dlg(What::Items(self.items(), l.sub.clone()), &out, &[], &self.look.set));
             }
             Ic::Extract => {
                 let f: Vec<PathBuf> = self.picked().iter().filter(|r| !r.dir).map(|r| PathBuf::from(&r.path)).collect();
                 if f.is_empty() {
                     self.status = "Select an archive first".into();
                 } else {
-                    self.dlg = Some(extract_dlg(What::Files(f.clone()), &self.dir, &f));
+                    self.dlg = Some(extract_dlg(What::Files(f.clone()), &self.dir, &f, &self.look.set));
                 }
             }
             Ic::Test if inside => {
@@ -826,6 +878,13 @@ impl App {
     }
     /// `to`: None = next to the archive, empty = a folder of its own.
     fn extract_files(&mut self, ctx: &Context, f: Vec<PathBuf>, to: Option<PathBuf>, paths: bool, ov: Overwrite, zone: bool) {
+        // The folder to show afterwards, if that is wanted.
+        let one = f.len() == 1;
+        let first = f.first().and_then(|p| match &to {
+            None => p.parent().map(|d| d.to_path_buf()),
+            Some(d) if d.as_os_str().is_empty() => Some(ops::own_folder(p)),
+            Some(d) => Some(d.clone()),
+        });
         self.run(ctx, "Extracting", move |c| {
             let mut last = Outcome::Done;
             for p in &f {
@@ -847,7 +906,13 @@ impl App {
             }
             Ok(last)
         });
-        self.after = Some(Box::new(|a, _| a.reload()));
+        let show = (self.look.set.show && !self.one_shot || self.look.set.show && one).then_some(first).flatten();
+        self.after = Some(Box::new(move |a, _| {
+            a.reload();
+            if let Some(d) = show {
+                let _ = open::that_detached(d);
+            }
+        }));
     }
     fn add_inside(&mut self, ctx: &Context, files: Vec<PathBuf>) {
         if !self.writable() {
@@ -962,6 +1027,16 @@ impl App {
             if !d.pw.trim().is_empty() {
                 w.password = Some(d.pw.trim().into());
             }
+        }
+        if k.kind == "Iso" {
+            for (n, v) in ["label", "boot", "efi"].iter().zip(&d.disc) {
+                if !v.trim().is_empty() {
+                    w.extra.push((n.to_string(), v.trim().into()));
+                }
+            }
+        }
+        if k.kind == "Par2" {
+            w.extra.push(("red".into(), format!("{}%", d.spare)));
         }
         let o = AddOpts { path: PathBuf::from(&d.path), kind: k.kind.into(), inner: d.inner && k.game(), files: d.files.clone(), w, volume: size_of(&d.volume).unwrap_or(0), sfx: d.sfx && d.kind == 0, mode: d.mode, delete: d.delete };
         self.run(ctx, "Compressing", move |c| ops::add(o, c));
@@ -1206,6 +1281,11 @@ impl App {
                         keep = false;
                     }
                 }
+                Dlg::Types(t) => {
+                    if t.show(ui) {
+                        keep = false;
+                    }
+                }
                 Dlg::Delete(v) => {
                     ui.set_width(400.0);
                     ui.heading(if v.len() == 1 { "Delete this item?".to_string() } else { format!("Delete {} items?", v.len()) });
@@ -1315,9 +1395,9 @@ impl App {
                             ui.label("Format");
                             pull("k").width(200.0).height(330.0).selected_text(KINDS[x.kind].label).show_ui(ui, |ui| {
                                 for (i, k) in KINDS.iter().enumerate() {
-                                    if i == PLAIN {
+                                    if let Some(g) = GROUPS.iter().find(|g| g.0 == i) {
                                         ui.separator();
-                                        ui.weak("For games");
+                                        ui.weak(g.1);
                                     }
                                     ui.selectable_value(&mut x.kind, i, k.label);
                                 }
@@ -1345,6 +1425,20 @@ impl App {
                                     ui.add(edit(&mut x.pw).hint_text("only if the game needs one").desired_width(200.0));
                                     ui.end_row();
                                 }
+                                if KINDS[x.kind].kind == "Iso" {
+                                    for (v, (n, h)) in x.disc.iter_mut().zip([("Disc name", "DISC"), ("Boot file", "none, or a path on the disc"), ("UEFI boot file", "none, or a path on the disc")]) {
+                                        ui.label(n);
+                                        ui.add(edit(v).hint_text(h).desired_width(200.0));
+                                        ui.end_row();
+                                    }
+                                }
+                                return;
+                            }
+                            if KINDS[x.kind].kind == "Par2" {
+                                ui.end_row();
+                                ui.label("Can repair");
+                                ui.add(DragValue::new(&mut x.spare).range(1..=100).suffix("% of the data"));
+                                ui.end_row();
                                 return;
                             }
                             ui.label("Method");
@@ -1405,6 +1499,8 @@ impl App {
                         "The passwords differ"
                     } else if !x.volume.trim().is_empty() && size_of(&x.volume).map_or(true, |v| v < 1 << 16) {
                         "The volume size needs a number and a unit, at least 64k"
+                    } else if r7z_core::fmt::is_single(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
+                        "This format holds one file only"
                     } else if x.path.trim().is_empty() {
                         "Give the archive a name"
                     } else {
@@ -1537,7 +1633,10 @@ fn is_hidden(n: &str, m: Option<&std::fs::Metadata>) -> bool {
     !cfg!(windows) && n.starts_with('.')
 }
 fn is_arc(n: &str) -> bool {
-    n.rsplit_once('.').map_or(false, |x| shell::EXTS.contains(&&*x.1.to_ascii_lowercase()))
+    n.rsplit_once('.').map_or(false, |x| {
+        let e = x.1.to_ascii_lowercase();
+        shell::MORE.contains(&&*e) || shell::TYPES.iter().any(|g| g.1.iter().any(|t| t.0 == e))
+    })
 }
 fn runs_code(n: &str) -> bool {
     const X: &[&str] = &[
@@ -1609,14 +1708,14 @@ fn combo(ui: &mut Ui, id: &str, v: &mut usize, names: &[&str]) {
         }
     });
 }
-fn extract_dlg(from: What, dir: &Path, files: &[PathBuf]) -> Dlg {
+fn extract_dlg(from: What, dir: &Path, files: &[PathBuf], set: &Prefs) -> Dlg {
     let out = match files {
-        [f] => std::path::absolute(ops::own_folder(f)).unwrap_or_default(),
+        [f] if set.own => std::path::absolute(ops::own_folder(f)).unwrap_or_default(),
         _ => dir.to_path_buf(),
     };
-    Dlg::Extract(ExtractDlg { out: out.display().to_string(), paths: true, overwrite: Overwrite::Ask, zone: true, from })
+    Dlg::Extract(ExtractDlg { out: out.display().to_string(), paths: true, overwrite: set.overwrite(), zone: set.zone, from })
 }
-fn add_dlg(files: Vec<PathBuf>, kind: usize) -> Dlg {
+fn add_dlg(files: Vec<PathBuf>, kind: usize, set: &Prefs) -> Dlg {
     let f = std::path::absolute(&files[0]).unwrap_or_else(|_| files[0].clone());
     let dir = f.parent().unwrap_or(Path::new(""));
     // One item gives its name to the archive, several the folder's.
@@ -1625,11 +1724,11 @@ fn add_dlg(files: Vec<PathBuf>, kind: usize) -> Dlg {
     let mut d = AddDlg {
         path: dir.join(format!("{base}.x")).display().to_string(),
         kind,
-        level: 3,
+        level: set.level,
         method: 0,
         dict: 0,
         solid: 0,
-        threads: r7z_core::util::cpus(),
+        threads: if set.threads == 0 { r7z_core::util::cpus() } else { set.threads.min(r7z_core::util::cpus()) },
         volume: String::new(),
         sfx: false,
         pw: String::new(),
@@ -1641,6 +1740,8 @@ fn add_dlg(files: Vec<PathBuf>, kind: usize) -> Dlg {
         delete: false,
         inner: true,
         mount: String::new(),
+        disc: Default::default(),
+        spare: 10,
         files,
     };
     d.path = with_ext(&d.path, &d);
@@ -1649,12 +1750,13 @@ fn add_dlg(files: Vec<PathBuf>, kind: usize) -> Dlg {
 fn with_ext(p: &str, d: &AddDlg) -> String {
     let stem = p.rsplit_once('.').filter(|x| !x.1.contains(['/', '\\'])).map_or(p, |x| x.0);
     let stem = stem.strip_suffix(".tar").unwrap_or(stem);
+    let stem = stem.strip_suffix(".wad").unwrap_or(stem);
     if d.sfx && d.kind == 0 && cfg!(windows) {
         return format!("{stem}.exe");
     }
     let many = d.files.len() > 1 || d.files.iter().any(|f| f.is_dir());
     // gzip and friends keep the original name: notes.txt.gz
-    let one = ops::one_file(KINDS[d.kind].kind) && !many;
+    let one = (ops::one_file(KINDS[d.kind].kind) || KINDS[d.kind].kind == "Par2") && !many;
     let stem = if one { Path::new(stem).with_file_name(d.files[0].file_name().unwrap_or_default()).display().to_string() } else { stem.to_string() };
     format!("{stem}{}.{}", if ops::one_file(KINDS[d.kind].kind) && many { ".tar" } else { "" }, KINDS[d.kind].ext)
 }

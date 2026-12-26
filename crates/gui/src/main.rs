@@ -23,7 +23,8 @@ fn main() -> eframe::Result {
     }
     match &*verb {
         "--register" | "--unregister" => {
-            let r = if verb == "--register" { shell::register() } else { shell::unregister() };
+            let usual: Vec<String> = if verb == "--register" { shell::USUAL.iter().map(|t| t.to_string()).collect() } else { vec![] };
+            let r = if verb == "--register" { shell::register() } else { shell::unregister() }.and_then(|_| if cfg!(windows) { shell::associate(&usual) } else { Ok(()) });
             if let Err(e) = &r {
                 eprintln!("{e}");
             }
