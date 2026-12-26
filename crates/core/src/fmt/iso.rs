@@ -217,10 +217,12 @@ pub fn open_iso(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             if c[0] == 1 && c[30..32] == [0x55, 0xaa] {
                 let mut n = 0;
                 let mut o = 32;
+                let mut platform = c[1];
                 while o + 32 <= c.len() {
                     let e = &c[o..o + 32];
                     o += 32;
                     if matches!(e[0], 0x90 | 0x91) {
+                        platform = e[1];
                         continue;
                     }
                     if e[0] != 0x88 && e[0] != 0 || le32(e, 8) == 0 {
@@ -242,6 +244,7 @@ pub fn open_iso(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
                     }
                     size = size.min(src.len().saturating_sub(lba * 2048));
                     n += 1;
+                    a.raw.insert(a.items.len(), Raw { src: section(&src, lba * 2048, size), size, code: 0, x: vec![platform, e[1], e[6], e[7]] });
                     a.add(Entry::file(format!("[BOOT]/{n}-Boot.img"), size), Some(section(&src, lba * 2048, size)));
                 }
             }

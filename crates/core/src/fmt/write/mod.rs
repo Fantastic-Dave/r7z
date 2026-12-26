@@ -13,15 +13,19 @@ use std::io::{Read, SeekFrom};
 mod bethesda;
 mod big;
 mod gm;
+mod image;
+pub(crate) mod more;
 mod rage;
 mod simple;
 pub(crate) use bethesda::dds;
 
-pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf"];
+pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux"];
+/// Those that hold one file, as gzip does.
+pub const SINGLE: &[&str] = &["Yaz0", "Dcx", "Cso", "Dax", "Gcz", "Wux"];
 
 pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &WriteOpts, w: &mut dyn WriteSeek, p: &mut dyn Progress) -> Result<()> {
     let start = w.stream_position()?;
-    let mut out = Out { w, start, at: 0, p, old, o };
+    let mut out = Out { w, start, at: 0, p, old, o, dirs: vec![] };
     let v = out.gather(items);
     match kind {
         "Pak" => simple::pak(&mut out, v),
@@ -37,6 +41,8 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "Unity" | "UnityFS" | "UnityAssets" => super::unity::write(kind, &mut out, v),
         "Bsa" => bethesda::bsa(&mut out, v),
         "Ba2" => bethesda::ba2(&mut out, v),
+        "Iso" | "Cso" | "Dax" | "Gcz" | "Wux" => image::create(kind, &mut out, v),
+        "Sarc" | "Narc" | "U8" | "Yaz0" | "Cpk" | "Xp3" | "Dbpf" | "TotalWar" | "Riot" | "FromSoft" | "Dcx" | "Minecraft" | "Psarc" | "Pbp" | "Nsp" | "Xiso" => more::create(kind, &mut out, v),
         _ => big::create(kind, &mut out, v),
     }
 }
@@ -60,11 +66,16 @@ pub(crate) struct Out<'a> {
     pub p: &'a mut dyn Progress,
     pub old: Option<&'a dyn Archive>,
     pub o: &'a WriteOpts,
+    /// Folders, for the few formats that note them.
+    pub dirs: Vec<(String, Option<FileTime>)>,
 }
 impl<'a> Out<'a> {
     fn gather(&mut self, items: Vec<NewItem>) -> Vec<File> {
         let mut v = vec![];
         for i in items {
+            if i.e.is_dir && !i.e.anti {
+                self.dirs.push((i.e.path.replace('\\', "/"), i.e.mtime));
+            }
             if i.e.is_dir || i.e.anti {
                 continue;
             }

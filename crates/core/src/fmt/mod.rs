@@ -4,6 +4,8 @@ pub mod disk;
 pub mod fs;
 pub mod games;
 pub mod write;
+pub mod games3;
+pub mod disc2;
 pub mod games2;
 pub mod mpq;
 pub mod unity;
@@ -67,7 +69,7 @@ fn after_skip(h: &[u8]) -> u32 {
 }
 pub static FORMATS: &[Format] = &[
     f!("7z", &["7z"], true, Some(|h| at(h, 0, &sevenz::SIG)), |s, o| sevenz::SevenZ::open(s, 0, o)),
-    f!("zip", &["zip", "z01", "zipx", "jar", "xpi", "odt", "ods", "docx", "xlsx", "epub", "ipa", "apk", "appx", "cbz"], true, Some(zip::Zip::is), |s, o| zip::Zip::open(s, o)),
+    f!("zip", &["zip", "z01", "zipx", "jar", "xpi", "odt", "ods", "docx", "xlsx", "epub", "ipa", "iwd", "pk3", "pk4", "wsz", "apk", "appx", "cbz"], true, Some(zip::Zip::is), |s, o| zip::Zip::open(s, o)),
     f!("Rar", &["rar", "r00"], false, Some(rar::is_rar), rar::RarArc::open),
     f!("gzip", &["gz", "gzip", "tgz", "tpz", "apk"], true, Some(|h| at(h, 0, &[0x1f, 0x8b, 8])), single::open_gz),
     f!("bzip2", &["bz2", "bzip2", "tbz2", "tbz"], true, Some(|h| at(h, 0, b"BZh")), single::open_bz2),
@@ -84,7 +86,7 @@ pub static FORMATS: &[Format] = &[
     f!("Lzh", &["lzh", "lha"], false, Some(small::is_lzh), small::open_lzh),
     f!("Mub", &[], false, Some(small::is_mub), small::open_mub),
     f!("IHex", &["ihex", "hex"], false, Some(small::is_ihex), small::open_ihex),
-    f!("Iso", &["iso", "img"], false, Some(iso::is_iso), iso::open_iso),
+    f!("Iso", &["iso", "img", "toast", "cdr", "dvd"], true, Some(iso::is_iso), iso::open_iso),
     f!("Udf", &["udf"], false, Some(iso::is_udf), iso::open_udf),
     f!("SquashFS", &["squashfs", "sfs", "snap"], false, Some(fs::is_squash), fs::open_squash),
     f!("CramFS", &["cramfs"], false, Some(fs::is_cram), fs::open_cram),
@@ -193,9 +195,9 @@ pub static FORMATS: &[Format] = &[
     f!("Mds", &["mds"], false, Some(|h| at(h, 0, b"MEDIA DESCRIPTOR")), disc::open_mds),
     f!("Nrg", &["nrg"], false, None, disc::open_nrg),
     f!("Cdi", &["cdi"], false, None, disc::open_cdi),
-    f!("RawCD", &["bin", "img", "mdf"], false, Some(disc::is_raw), disc::open_raw),
+    f!("RawCD", &["bin", "img", "mdf", "b5i", "b6i", "bwi"], false, Some(disc::is_raw), disc::open_raw),
     f!("Chd", &["chd"], false, Some(|h| at(h, 0, b"MComprHD")), disc::open_chd),
-    f!("Cso", &["cso", "ciso", "zso"], false, Some(|h| at(h, 0, b"CISO") || at(h, 0, b"ZISO")), disc::open_cso),
+    f!("Cso", &["cso", "ciso", "zso"], true, Some(|h| at(h, 0, b"CISO") || at(h, 0, b"ZISO")), disc::open_cso),
     f!("Isz", &["isz"], false, Some(|h| at(h, 0, b"IsZ!")), disc::open_isz),
     f!("Ecm", &["ecm"], false, Some(|h| at(h, 0, b"ECM\0")), disc::open_ecm),
     f!("Ewf", &["e01", "s01"], false, Some(|h| at(h, 0, b"EVF\x09\x0d\x0a\xff\0")), disc::open_ewf),
@@ -235,6 +237,51 @@ pub static FORMATS: &[Format] = &[
     f!("Pck", &["pck"], true, Some(|h| at(h, 0, b"GDPC")), games::open_pck),
     f!("Bsa", &["bsa"], true, Some(|h| at(h, 0, b"BSA\0") || at(h, 0, &[0, 1, 0, 0])), games::open_bsa),
     f!("Ba2", &["ba2"], true, Some(|h| at(h, 0, b"BTDX")), games::open_ba2),
+    f!("Sarc", &["sarc", "bars"], true, Some(games3::is_sarc), games3::open_sarc),
+    f!("Narc", &["narc", "carc"], true, Some(|h| at(h, 0, b"NARC")), games3::open_narc),
+    f!("Nds", &["nds", "srl", "dsi"], false, Some(games3::is_nds), games3::open_nds),
+    f!("U8", &["u8"], true, Some(|h| at(h, 0, &[0x55, 0xaa, 0x38, 0x2d])), games3::open_u8),
+    f!("Rarc", &["rarc"], false, Some(|h| at(h, 0, b"RARC")), games3::open_rarc),
+    f!("Yaz0", &["szs", "yaz0", "szp"], true, Some(games3::is_yaz), games3::open_yaz),
+    f!("Cpk", &["cpk"], true, Some(|h| at(h, 0, b"CPK ")), games3::open_cpk),
+    f!("Xp3", &["xp3"], true, Some(|h| at(h, 0, b"XP3\r\n \n\x1a\x8b\x67\x01")), games3::open_xp3),
+    f!("Dbpf", &["package", "dbpf", "sc4lot", "sc4desc", "sc4model"], true, Some(|h| at(h, 0, b"DBPF")), games3::open_dbpf),
+    f!("TotalWar", &["pack"], true, Some(games3::is_tw), games3::open_tw),
+    f!("Riot", &["wad", "client", "wad.client"], true, Some(games3::is_riot), games3::open_riot),
+    f!("FromSoft", &["bnd", "anibnd", "chrbnd", "partsbnd", "msgbnd", "texbnd", "parambnd", "mapbnd", "ffxbnd", "objbnd", "bhd", "tpfbhd", "chrtpfbhd"], true, Some(games3::is_bnd), games3::open_bnd),
+    f!("Dcx", &["dcx"], true, Some(|h| at(h, 0, b"DCX\0") || at(h, 0, b"DCP\0")), games3::open_dcx),
+    f!("Minecraft", &["mca", "mcr"], true, None, games3::open_mca),
+    f!("Psarc", &["psarc"], true, Some(|h| at(h, 0, b"PSAR")), games3::open_psarc),
+    f!("Pbp", &["pbp"], true, Some(|h| at(h, 0, b"\0PBP")), games3::open_pbp),
+    f!("Nsp", &["nsp", "pfs0", "nsz"], true, Some(|h| at(h, 0, b"PFS0")), games3::open_nsp),
+    f!("Xci", &["xci"], false, Some(games3::is_xci), games3::open_xci),
+    f!("3ds", &["3ds", "cci", "cxi", "app"], false, Some(games3::is_3ds), games3::open_3ds),
+    f!("Cia", &["cia"], false, Some(games3::is_cia), games3::open_cia),
+    f!("Bnk", &["bnk"], false, Some(|h| at(h, 0, b"BKHD")), games3::open_bnk),
+    f!("Akpk", &["pck"], false, Some(|h| at(h, 0, b"AKPK")), games3::open_akpk),
+    f!("Fsb", &["fsb"], false, Some(games3::is_fsb), games3::open_fsb),
+    f!("IdTech", &["resources"], false, Some(|h| at(h, 0, b"IDCL")), games3::open_idcl),
+    f!("IdIndex", &["index"], false, Some(|h| at(h, 0, b"\x05SER")), games3::open_idindex),
+    f!("GameCube", &["gcm"], false, Some(disc2::is_gc), disc2::open_gc),
+    f!("Gcz", &["gcz"], true, Some(|h| le32(h, 0) == 0xb10bc001), disc2::open_gcz),
+    f!("Wbfs", &["wbfs"], false, Some(|h| at(h, 0, b"WBFS")), disc2::open_wbfs),
+    f!("Rvz", &["rvz", "wia"], false, Some(|h| at(h, 0, b"RVZ\x01") || at(h, 0, b"WIA\x01")), disc2::open_wia),
+    f!("Tgc", &["tgc"], false, Some(|h| at(h, 0, &[0xae, 0x0f, 0x38, 0xa2])), disc2::open_tgc),
+    f!("Wux", &["wux"], true, Some(|h| at(h, 0, b"WUX0\x2e\xd0\x99\x10")), disc2::open_wux),
+    f!("Xiso", &["xiso"], true, Some(|h| at(h, 0x10000, b"MICROSOFT*XBOX*MEDIA")), disc2::open_xiso),
+    f!("Stfs", &["stfs", "con", "live", "pirs"], false, Some(disc2::is_stfs), disc2::open_stfs),
+    f!("Daa", &["daa", "gbi"], false, Some(disc2::is_daa), disc2::open_daa),
+    f!("Uif", &["uif"], false, None, disc2::open_uif),
+    f!("Dax", &["dax"], true, Some(|h| at(h, 0, b"DAX\0")), disc2::open_dax),
+    f!("Cif", &["cif"], false, Some(|h| at(h, 0, b"RIFF") && at(h, 8, b"imag")), disc2::open_cif),
+    f!("C2d", &["c2d"], false, Some(disc2::is_c2d), disc2::open_c2d),
+    f!("CdrdaoToc", &["toc"], false, None, disc2::open_toc),
+    f!("BlindWrite", &["bwt", "b5t", "b6t"], false, Some(disc2::is_blind), disc2::open_blind),
+    f!("DiskCopy", &["dc42", "image", "diskcopy42"], false, None, disc2::open_dc42),
+    f!("ImageDisk", &["imd"], false, Some(|h| at(h, 0, b"IMD ")), disc2::open_imd),
+    f!("D88", &["d88", "d77", "88d"], false, None, disc2::open_d88),
+    f!("Parallels", &["hdd", "hds"], false, Some(disc2::is_parallels), disc2::open_parallels),
+    f!("Qed", &["qed"], false, Some(|h| at(h, 0, b"QED\0")), disc2::open_qed),
     f!("Base64", &["b64", "base64"], false, None, small::open_base64),
     f!("lzma", &["lzma", "tlz"], true, Some(single::is_lzma), single::open_lzma),
     f!("MsLZ", &["mslz"], false, Some(|h| at(h, 0, b"SZDD\x88\xf0\x27\x33")), single::open_mslz),
@@ -485,6 +532,9 @@ pub(crate) fn open_as(p: &std::path::Path, name: String, o: &OpenOpts, force: Op
     open(src, &o, force)
 }
 
+pub fn is_single(kind: &str) -> bool {
+    write::SINGLE.contains(&kind)
+}
 /// Formats written by the code for games.
 pub fn is_game(kind: &str) -> bool {
     write::KINDS.contains(&kind)

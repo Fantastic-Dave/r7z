@@ -15,14 +15,14 @@ fn dat(s: &str) -> Error {
 }
 const SYNC: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
 
-struct Track {
-    no: u32,
-    src: Source,
-    at: u64,
+pub(super) struct Track {
+    pub no: u32,
+    pub src: Source,
+    pub at: u64,
     /// Bytes from one sector to the next; the subchannel is included.
-    stride: u64,
-    sectors: u64,
-    audio: bool,
+    pub stride: u64,
+    pub sectors: u64,
+    pub audio: bool,
 }
 /// The 2048 bytes of each sector that hold files.
 struct Cooked {
@@ -46,7 +46,7 @@ impl ReadAt for Cooked {
             // Each sector says itself how it is laid out.
             let skip = match self.stride {
                 2048 => 0,
-                2336 => 8,
+                2056 | 2332 | 2336 => 8,
                 _ if s.get(15).is_some_and(|m| m & 3 == 2) => 24,
                 _ => 16,
             };
@@ -99,7 +99,7 @@ fn wav(pcm: Source) -> Source {
     h.extend(n.to_le_bytes());
     Concat::new(vec![Arc::new(h), pcm])
 }
-fn tracks(kind: &'static str, o: &OpenOpts, v: Vec<Track>, swap: bool) -> Result<Box<dyn Archive>> {
+pub(super) fn tracks(kind: &'static str, o: &OpenOpts, v: Vec<Track>, swap: bool) -> Result<Box<dyn Archive>> {
     if v.is_empty() {
         return Err(Error::NotArchive);
     }
@@ -107,7 +107,7 @@ fn tracks(kind: &'static str, o: &OpenOpts, v: Vec<Track>, swap: bool) -> Result
     let mut a = Ranges::new(kind);
     let one = v.len() == 1;
     for t in v {
-        if !matches!(t.stride, 2048 | 2336 | 2352 | 2368 | 2448) {
+        if !matches!(t.stride, 2048 | 2056 | 2332 | 2336 | 2352 | 2368 | 2448) {
             return Err(dat("sector size"));
         }
         // The last track may be shorter than the list says.
@@ -131,7 +131,7 @@ fn tracks(kind: &'static str, o: &OpenOpts, v: Vec<Track>, swap: bool) -> Result
 pub fn is_raw(h: &[u8]) -> bool {
     h.starts_with(&SYNC) && matches!(h.get(15), Some(1 | 2))
 }
-fn stride_of(s: &Source, at: u64) -> u64 {
+pub(super) fn stride_of(s: &Source, at: u64) -> u64 {
     for k in [2352, 2448, 2368] {
         if s.get(at + k, 12).is_ok_and(|b| b == SYNC) {
             return k;
@@ -625,7 +625,7 @@ impl ReadAt for Skip {
 
 // ------------------------------------------------------------- packed ISO
 
-fn unzip(b: Vec<u8>, n: usize, zlib: bool) -> Result<Vec<u8>> {
+pub(super) fn unzip(b: Vec<u8>, n: usize, zlib: bool) -> Result<Vec<u8>> {
     let b = if zlib { b.get(2..).unwrap_or(b"").to_vec() } else { b };
     let mut o = vec![];
     Inflate::new(ByteIn::new(Box::new(io::Cursor::new(b))), false).take(n as u64).read_to_end(&mut o)?;

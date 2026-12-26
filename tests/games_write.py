@@ -86,4 +86,44 @@ life("rpf 7", ".rpf", RS, new=lambda k, v: v[:16] + b"z" * 99 + v[16:] if v[:4] 
 for v in "02346":
     for x in ("5", "0"): life(f"rpf {v} {x}", ".rpf", F, ["-mver=" + v, "-mx=" + x])
 life("rpf img3", ".img", one, ["-tRpf", "-mver=img3"])
+open(T + "/home/names/lol.txt", "w").write(open(T + "/home/names/re.txt").read())
+for k in ("little", "big"): life("sarc " + k, ".sarc", F, ["-mkind=" + k])
+life("narc", ".narc", F); life("u8", ".u8", F); life("nsp", ".nsp", one); life("xiso", ".xiso", F)
+life("xiso many", ".xiso", {f"dir/file number {i:04}.txt": b"%d" % i for i in range(700)})
+for x in "50":
+    life("cpk " + x, ".cpk", F, ["-mx=" + x]); life("xp3 " + x, ".xp3", F, ["-mx=" + x]); life("psarc " + x, ".psarc", F, ["-mx=" + x]); life("riot " + x, ".wad", F, ["-tRiot", "-mx=" + x])
+for v in "0345": life("totalwar " + v, ".pack", F, ["-mver=" + v])
+for v in "34": life("fromsoft " + v, ".bnd", F, ["-mver=" + v])
+def fixed(name, ext, fs, sw=(), more=None):
+    """For names that have to look a certain way: create, replace, add, delete."""
+    if only not in name: return
+    d, a = T + "/in", T + "/" + name.replace(" ", "_") + ext
+    if os.path.exists(a): os.remove(a)
+    put(d, fs); fs = dict(fs); run("a", a, *os.listdir(d), *sw, cwd=d)
+    if not check(name + " create", a, fs): return
+    k = sorted(fs)[1]; fs[k] = B + fs[k]; put(d, {k: fs[k]}); print(end=""); run("a", a, k, cwd=d); check(name + " replace", a, fs)
+    if more: fs[more] = A; put(d, {more: A}); run("a", a, more, cwd=d); check(name + " add", a, fs)
+    k = sorted(fs)[0]; del fs[k]; run("d", a, k); check(name + " delete", a, fs)
+for v in ("2.1", "2.0", "1.1"): fixed("dbpf " + v, ".package", {"0333406C-00000000-0123456789ABCDEF.xml": A, "0333406C-00000001-0123456789ABCDEF.xml": C, "220557DA-80000000-0023456789ABCDEF.stbl": B}, ["-mver=" + v], "0333406C-00000003-0000000000000001.xml")
+fixed("dbpf 1.0", ".sc4lot", {"6534284A-00000000-00000001.fsh": A, "5AD0E817-00000001-00000002.s3d": C, "5AD0E817-00000001-00000003.s3d": B}, ["-mver=1.0"], "5AD0E817-00000001-00000004.s3d")
+for x in "50": fixed("r.0.0", ".mca", {"chunk.0.0.nbt": A, "chunk.5.7.nbt": B, "chunk.31.31.nbt": C}, ["-mx=" + x], "chunk.1.2.nbt")
+fixed("pbp", ".pbp", {"PARAM.SFO": B, "DATA.PSP": A, "DATA.PSAR": C}, [], "ICON0.PNG")
+for n, e, k in (("yaz0", ".szs", []), ("dcx", ".dcx", []), ("dcx zstd", ".dcx", ["-mkind=zstd"])):
+    for x in "159":
+        if only in n:
+            put(T + "/in", {"a.bin": A + B * 40 + bytes(5000) + C}); a = T + "/" + n.replace(" ", "_") + e
+            if os.path.exists(a): os.remove(a)
+            run("a", a, "a.bin", "-mx=" + x, *k, cwd=T + "/in"); shutil.rmtree(T + "/x", ignore_errors=True); c, o = run("x", a, "-o" + T + "/x"); g = list(tree(T + "/x").values())
+            if c == 0 and g == [A + B * 40 + bytes(5000) + C]: ok += 1
+            else: bad += 1; print("FAIL", n, x, o[-300:])
+life("iso", ".iso", F); life("iso many", ".iso", {f"Ein Ordner {i % 9}/unter/Datei Nummer {i:04} äöü.txt": b"%d" % i * i for i in range(900)})
+IMG = b"".join((A + B)[i:i + 2048].ljust(2048, b"\0") for i in range(0, 180000, 2048)) + bytes(3 << 20) + C[:2048 * 34]
+for n, e, k in (("cso", ".cso", []), ("zso", ".cso", ["-mkind=zso"]), ("ciso", ".cso", ["-mkind=ciso"]), ("dax", ".dax", []), ("gcz", ".gcz", []), ("wux", ".wux", [])):
+    for x in "05":
+        if only in n:
+            put(T + "/in", {"a.iso": IMG}); a = T + "/" + n + e
+            if os.path.exists(a): os.remove(a)
+            _, l = run("a", a, "a.iso", "-mx=" + x, *k, cwd=T + "/in"); shutil.rmtree(T + "/x", ignore_errors=True); c, o = run("x", a, "-o" + T + "/x"); g = list(tree(T + "/x").values())
+            if c == 0 and len(g) == 1 and g[0][:len(IMG)] == IMG and not any(g[0][len(IMG):]): ok += 1
+            else: bad += 1; print("FAIL", n, x, l[-200:], o[-300:])
 print(ok, "passed,", bad, "failed"); sys.exit(bad > 0)
