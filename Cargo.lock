@@ -2790,6 +2790,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "r7z-setup"
+version = "0.1.0"
+dependencies = [
+ "r7z-core",
+ "windows",
+ "winreg",
+ "winresource",
+]
+
+[[package]]
 name = "r7z-sfx"
 version = "0.1.0"
 dependencies = [

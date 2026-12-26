@@ -22,9 +22,20 @@ fn main() -> eframe::Result {
         }
     }
     match &*verb {
-        "--register" | "--unregister" => {
-            let usual: Vec<String> = if verb == "--register" { shell::USUAL.iter().map(|t| t.to_string()).collect() } else { vec![] };
-            let r = if verb == "--register" { shell::register() } else { shell::unregister() }.and_then(|_| if cfg!(windows) { shell::associate(&usual) } else { Ok(()) });
+        "--register" | "--unregister" | "--register-menu" | "--unregister-menu" | "--register-types" | "--unregister-types" => {
+            let on = verb.starts_with("--r");
+            let menu = || if on { shell::register() } else { shell::unregister() };
+            let types = || {
+                // Types chosen before stay as they are.
+                let had = shell::associated().0;
+                let v = if !on { vec![] } else if had.is_empty() { shell::USUAL.iter().map(|t| t.to_string()).collect() } else { had };
+                shell::associate(&v)
+            };
+            let r = match verb.rsplit('-').next() {
+                Some("menu") => menu(),
+                Some("types") => types(),
+                _ => menu().and_then(|_| types()),
+            };
             if let Err(e) = &r {
                 eprintln!("{e}");
             }

@@ -12,6 +12,12 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 | `r7zfm` | File manager after Windows 11's Explorer: tabs, address bar, commands, details pane; browse, add, extract, test, delete, rename, copy and paste, checksums, benchmark |
 | `r7z-sfx` | Stub for self-extracting archives (`r7z a -sfx`). Keep it next to the other two |
 
+### Installing on Windows
+
+`r7z-setup-x64.exe` installs all of it for the current user, by default in `%LOCALAPPDATA%\Programs\r7z`, without administrator rights. It can add shortcuts, the right-click menu, file types and the PATH, and updates an older version in place. Remove r7z under Windows' Installed apps; files of your own in its folder and your settings are kept. `/S` installs without a window, `/D=folder` chooses where, `--bare` leaves out shortcuts and the rest. The programs also work from any folder without installing. None of them are signed, so SmartScreen may warn about them.
+
+### Settings
+
 Settings are under the ... button (Ctrl+,): theme, size, start folder, what the Extract and Compress windows start with, Explorer's right-click menu and file types.
 
 **File associations** (Settings > File types) work the way Windows 10 and 11 ask for: r7z signs up as an app that can open the types you tick, then opens Windows' Default apps page, where you confirm each one. Windows does not let a program make itself the default, and r7z does not try to get round that. On Windows 10 choose "Set defaults by app" on that page, then r7z; on Windows 11 before its April 2023 update, pick r7z from the list of apps. If r7zfm is moved to another folder, choose the types again.
@@ -133,6 +139,8 @@ No original file was at hand for these, so expect the odd surprise: Inno Setup b
 ## Building
 
     cargo build --release
+
+`crates/setup/pack.sh <r7z> <r7z-setup.exe> <folder> <installer>` puts a folder of programs behind the installer.
 
 Needs a current stable Rust. `cargo test --release` runs the round trips and the attack tests. `tests/interop.sh` and `tests/rar.sh` check both directions against real 7-Zip and RAR, `tests/forks.sh` does the same with 7-Zip ZS. The `tests/mk_*.py` scripts write samples of the other formats and `tests/samples.sh` unpacks and compares them. `tests/bench.py` compares speed and memory. See `SECURITY.md` for the audit and the fuzzer.
 

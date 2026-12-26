@@ -1459,6 +1459,11 @@ impl App {
                             ui.end_row();
                         });
                         ui.add_space(6.0);
+                        if KINDS[x.kind].kind == "Par2" {
+                            x.delete = false;
+                            ui.weak("Keep this file beside the ones it protects.");
+                            return;
+                        }
                         if KINDS[x.kind].game() {
                             if x.files.iter().any(|f| f.is_dir()) {
                                 ui.checkbox(&mut x.inner, "Only what is in the folder, without the folder itself");
