@@ -1638,6 +1638,11 @@ fn is_hidden(n: &str, m: Option<&std::fs::Metadata>) -> bool {
     !cfg!(windows) && n.starts_with('.')
 }
 fn is_arc(n: &str) -> bool {
+    // Parts of games whose endings alone say little.
+    let l = n.to_ascii_lowercase();
+    if matches!(&*l, ".build.info" | ".build.config") || l.contains(".win32.") && (l.ends_with(".index") || l.ends_with(".index2")) || l.len() == 14 && l.ends_with(".idx") && l[..10].bytes().all(|c| c.is_ascii_hexdigit()) {
+        return true;
+    }
     n.rsplit_once('.').map_or(false, |x| {
         let e = x.1.to_ascii_lowercase();
         shell::MORE.contains(&&*e) || shell::TYPES.iter().any(|g| g.1.iter().any(|t| t.0 == e))
