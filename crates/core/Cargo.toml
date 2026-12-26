@@ -12,6 +12,7 @@ twofish = "0.7"
 serpent = "0.5"
 blowfish = "0.9"
 snap = "1"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 bzip3-rs = { version = "1.2", default-features = false }
 ctr = "0.9"
 sha1 = "0.10"

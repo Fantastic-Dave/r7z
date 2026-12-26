@@ -60,7 +60,7 @@ fn decode(b: &[u8], charset: &str) -> String {
         None => text(b),
     }
 }
-fn base64(b: &[u8]) -> Vec<u8> {
+pub(super) fn base64(b: &[u8]) -> Vec<u8> {
     let (mut o, mut acc, mut n) = (Vec::with_capacity(b.len() / 4 * 3), 0u32, 0);
     for c in b {
         let v = match c {

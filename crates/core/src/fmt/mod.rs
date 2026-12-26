@@ -5,6 +5,7 @@ pub mod fs;
 pub mod games;
 pub mod write;
 pub mod games3;
+pub mod locked;
 pub mod par2;
 pub mod freearc;
 pub mod disc2;
@@ -242,6 +243,8 @@ pub static FORMATS: &[Format] = &[
     f!("Par2", &["par2"], true, Some(par2::is_par2), par2::open),
     f!("bzip3", &["bz3", "tbz3"], true, Some(|h| at(h, 0, b"BZ3v1")), single::open_bz3),
     f!("snappy", &["sz", "tsz", "snappy"], true, Some(|h| at(h, 0, b"\xff\x06\0\0sNaPpY")), single::open_snappy),
+    f!("Luks", &["luks"], false, Some(locked::is_luks), locked::open_luks),
+    f!("BitLocker", &["bitlocker"], false, Some(locked::is_bitlocker), locked::open_bitlocker),
     f!("FreeArc", &["arc", "bin"], false, Some(freearc::is_freearc), freearc::open),
     f!("Sarc", &["sarc", "bars"], true, Some(games3::is_sarc), games3::open_sarc),
     f!("Narc", &["narc", "carc"], true, Some(|h| at(h, 0, b"NARC")), games3::open_narc),
