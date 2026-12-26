@@ -361,21 +361,66 @@ fn yaz(o: &mut Out, v: Vec<File>) -> Result<()> {
 
 // --------------------------------------------------------------------- CPK
 
+/// The columns of a header as CRI's tool has written them for years, with the
+/// type, and whether there is a value.
+const CPK_HEAD: &[(&str, u8, bool, u64)] = &[
+    ("UpdateDateTime", 6, true, 1),
+    ("FileSize", 6, false, 0),
+    ("ContentOffset", 6, true, 0),
+    ("ContentSize", 6, true, 0),
+    ("TocOffset", 6, true, 0),
+    ("TocSize", 6, true, 0),
+    ("TocCrc", 4, false, 0),
+    ("HtocOffset", 6, false, 0),
+    ("HtocSize", 6, false, 0),
+    ("EtocOffset", 6, true, 0),
+    ("EtocSize", 6, true, 0),
+    ("ItocOffset", 6, true, 0),
+    ("ItocSize", 6, true, 0),
+    ("ItocCrc", 4, false, 0),
+    ("GtocOffset", 6, false, 0),
+    ("GtocSize", 6, false, 0),
+    ("GtocCrc", 4, false, 0),
+    ("HgtocOffset", 6, false, 0),
+    ("HgtocSize", 6, false, 0),
+    ("EnabledPackedSize", 6, true, 0),
+    ("EnabledDataSize", 6, true, 0),
+    ("TotalDataSize", 6, false, 0),
+    ("Tocs", 4, false, 0),
+    ("Files", 4, true, 0),
+    ("Groups", 4, true, 0),
+    ("Attrs", 4, true, 0),
+    ("TotalFiles", 4, false, 0),
+    ("Directories", 4, false, 0),
+    ("Updates", 4, false, 0),
+    ("Version", 2, true, 7),
+    ("Revision", 2, true, 14),
+    ("Align", 2, true, 2048),
+    ("Sorted", 2, true, 1),
+    ("EnableFileName", 2, true, 1),
+    ("EID", 2, true, 1),
+    ("CpkMode", 4, true, 2),
+    ("Tvers", 10, true, 0),
+    ("Comment", 10, false, 0),
+    ("Codec", 4, true, 0),
+    ("DpkItoc", 4, true, 0),
+    ("EnableTocCrc", 2, true, 0),
+    ("EnableFileCrc", 2, true, 0),
+    ("CrcMode", 4, true, 0),
+    ("CrcTable", 11, true, 0),
+];
 fn cpk(o: &mut Out, v: Vec<File>) -> Result<()> {
     let h = o.head().to_vec();
+    let ascii = v.iter().all(|f| f.path.is_ascii());
     let mut hd = match h.split_first() {
         Some((_, b)) => Utf::parse(b)?,
         None => {
-            let z = |n: &str, t: u8, v: u64| (n.to_string(), t | 0x50, Cell::Int(v));
-            let mut c: Vec<(String, u8, Cell)> = vec![];
-            for n in ["UpdateDateTime", "FileSize", "ContentOffset", "ContentSize", "TocOffset", "TocSize", "TocCrc", "EtocOffset", "EtocSize", "ItocOffset", "ItocSize", "ItocCrc", "GtocOffset", "GtocSize", "GtocCrc", "EnabledPackedSize", "EnabledDataSize", "TotalDataSize"] {
-                c.push(z(n, if n.ends_with("Crc") { 4 } else { 6 }, 0));
-            }
-            c.extend([z("Tocs", 4, 0), z("Files", 4, 0), z("Groups", 4, 0), z("Attrs", 4, 0), z("TotalFiles", 4, 0), z("Directories", 4, 0), z("Updates", 4, 0), z("Version", 2, 7), z("Revision", 2, 0), z("Align", 2, 2048), z("Sorted", 2, 1), z("EID", 2, 0), z("CpkMode", 4, 1)]);
-            c.push(("Tvers".into(), 0x5a, Cell::Text("r7z".into())));
-            c.push(("Comment".into(), 0x5a, Cell::Text("".into())));
-            c.extend([z("Codec", 4, 0), z("DpkItoc", 4, 0)]);
-            Utf { name: "CpkHeader".into(), rows: vec![c.iter().map(|c| c.2.clone()).collect()], cols: c.into_iter().map(|c| (c.0, c.1, None)).collect() }
+            let cell = |c: &(&str, u8, bool, u64)| match c.1 {
+                10 => Cell::Text(if c.2 { "r7z" } else { "" }.into()),
+                11 => Cell::Data(vec![]),
+                _ => Cell::Int(c.3),
+            };
+            Utf { name: "CpkHeader".into(), enc: !ascii as u16, cols: CPK_HEAD.iter().map(|c| (c.0.to_string(), c.1 | if c.2 { 0x50 } else { 0x10 }, None)).collect(), rows: vec![CPK_HEAD.iter().map(cell).collect()] }
         }
     };
     if h.first() == Some(&0) {
@@ -384,33 +429,63 @@ fn cpk(o: &mut Out, v: Vec<File>) -> Result<()> {
     if hd.rows.is_empty() {
         return data("CPK header");
     }
+    let enc = hd.enc;
+    if enc == 0 && !ascii && v.iter().any(|f| encoding_rs::SHIFT_JIS.encode(&f.path).2) {
+        return msg("this CPK keeps names in Shift-JIS, which cannot spell all of these");
+    }
     let align = match hd.num(0, "Align") {
         0 => 2048,
         n => n.min(1 << 20),
     };
-    // Sorted by path without regard to case, as the engine searches it.
+    // Sorted by path, as the engine searches it: capitals before `_`.
     let mut v = v;
-    v.sort_by_key(|f| f.path.to_lowercase());
+    v.sort_by_cached_key(|f| f.path.to_ascii_uppercase());
     if v.windows(2).any(|w| w[0].path.eq_ignore_ascii_case(&w[1].path)) {
         return Err(dup());
     }
-    let col = |n: &str, t: u8| (n.to_string(), t | 0x50, None);
-    let mut t = Utf { name: "CpkTocInfo".into(), cols: vec![col("DirName", 10), col("FileName", 10), col("FileSize", 4), col("ExtractSize", 4), col("FileOffset", 6), col("ID", 4), col("UserString", 10)], rows: vec![] };
-    let mut next = v.iter().filter_map(|f| o.record(f)).map(|r| le64(r, 0) as u32).max().map_or(0, |n| n.wrapping_add(1));
-    for f in &v {
-        let (d, n) = cut(&f.path);
-        let id = o.record(f).filter(|_| f.same).map(|r| le64(r, 0)).unwrap_or_else(|| {
-            next = next.wrapping_add(1);
-            next as u64 - 1
-        });
-        t.rows.push(vec![Cell::Text(d.into()), Cell::Text(n.into()), Cell::Int(0), Cell::Int(0), Cell::Int(0), Cell::Int(id), Cell::Text("".into())]);
+    let table = |n: &str, c: &[(&str, u8)]| Utf { name: n.into(), enc, cols: c.iter().map(|c| (c.0.to_string(), c.1 | 0x50, None)).collect(), rows: vec![] };
+    let mut t = table("CpkTocInfo", &[("DirName", 10), ("FileName", 10), ("FileSize", 4), ("ExtractSize", 4), ("FileOffset", 6), ("ID", 4), ("UserString", 10)]);
+    // Numbers that a game may ask for stay as they were.
+    let old: Vec<Option<u64>> = v.iter().map(|f| o.record(f).filter(|_| f.same).map(|r| le32(r, 0) as u64)).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut next = old.iter().flatten().max().map_or(0, |n| n + 1);
+    let ids: Vec<u64> = old
+        .iter()
+        .map(|i| match i {
+            Some(i) if seen.insert(*i) => *i,
+            _ => {
+                next += 1;
+                next - 1
+            }
+        })
+        .collect();
+    if next > i32::MAX as u64 {
+        return msg("too many numbers in this CPK");
     }
-    let toc_len = t.write().len() as u64 + 16;
+    for (f, id) in v.iter().zip(&ids) {
+        let (d, n) = cut(&f.path);
+        t.rows.push(vec![Cell::Text(d.into()), Cell::Text(n.into()), Cell::Int(0), Cell::Int(0), Cell::Int(0), Cell::Int(*id), Cell::Text("<NULL>".into())]);
+    }
+    // In the archive the files follow each other by number.
+    let mut order: Vec<usize> = (0..v.len()).collect();
+    order.sort_by_key(|i| ids[*i]);
+    let wrap = |m: &[u8], mut t: Utf| {
+        t.fold();
+        let b = t.write();
+        [m, &0xffu32.to_le_bytes(), &(b.len() as u64).to_le_bytes(), &b].concat()
+    };
     let toc = 2048u64;
-    let content = (toc + toc_len).next_multiple_of(align);
+    let room = t.write().len() as u64 + 16;
+    let itoc = (hd.num(0, "CpkMode") != 1).then(|| {
+        let mut x = table("CpkExtendId", &[("ID", 5), ("TocIndex", 5)]);
+        x.rows = order.iter().map(|i| vec![Cell::Int(ids[*i]), Cell::Int(*i as u64)]).collect();
+        ((toc + room).next_multiple_of(align), wrap(b"ITOC", x))
+    });
+    let content = itoc.as_ref().map_or(toc + room, |i| i.0 + i.1.len() as u64).next_multiple_of(align);
     o.zeros(content)?;
     let (mut packed, mut total) = (0, 0);
-    for (i, f) in v.iter().enumerate() {
+    for &i in &order {
+        let f = &v[i];
         o.align(align)?;
         let at = o.at;
         let (z, n) = match o.raw(f) {
@@ -423,27 +498,45 @@ fn cpk(o: &mut Out, v: Vec<File>) -> Result<()> {
             t.rows[i][c] = Cell::Int(x);
         }
     }
+    o.align(align)?;
     let end = o.at;
-    // The list of dates is optional.
+    let mut x = table("CpkEtocInfo", &[("UpdateDateTime", 6), ("LocalDir", 10)]);
+    for f in &v {
+        let s = f.e.mtime.map_or(1577836800i64, |t| crate::util::to_unix(t).0);
+        let (y, m, d) = crate::util::civil(s.div_euclid(86400));
+        let s = s.rem_euclid(86400) as u64;
+        let n = (y.clamp(1980, 9999) as u64) << 48 | (m as u64) << 40 | (d as u64) << 32 | (s / 3600) << 24 | (s / 60 % 60) << 16 | (s % 60) << 8;
+        x.rows.push(vec![Cell::Int(n), Cell::Text(cut(&f.path).0.into())]);
+    }
+    x.rows.push(vec![Cell::Int(0), Cell::Text("".into())]);
+    let etoc = wrap(b"ETOC", x);
+    o.put(&etoc)?;
+    let b = wrap(b"TOC ", t);
+    o.patch(toc, &b)?;
     let dirs: std::collections::HashSet<_> = v.iter().map(|f| cut(&f.path).0.to_lowercase()).collect();
     let mut set = |n: &str, x: u64| {
         if let Some(c) = hd.col(n) {
-            hd.cols[c].1 = hd.cols[c].1 & 0x1f | 0x50;
-            hd.cols[c].2 = None;
-            hd.rows[0][c] = Cell::Int(x);
+            // A column without a value stays so if it may.
+            if x != 0 || hd.cols[c].1 & 0xe0 != 0 {
+                hd.cols[c].1 = hd.cols[c].1 & 0x1f | 0x50;
+                hd.cols[c].2 = None;
+                hd.rows[0][c] = Cell::Int(x);
+            }
         }
     };
+    let mode = if itoc.is_some() { 2 } else { 1 };
+    let (io, il) = itoc.as_ref().map_or((0, 0), |i| (i.0, i.1.len() as u64));
     for (n, x) in [
         ("FileSize", 0),
         ("ContentOffset", content),
         ("ContentSize", end - content),
         ("TocOffset", toc),
-        ("TocSize", toc_len),
+        ("TocSize", b.len() as u64),
         ("TocCrc", 0),
-        ("EtocOffset", 0),
-        ("EtocSize", 0),
-        ("ItocOffset", 0),
-        ("ItocSize", 0),
+        ("EtocOffset", end),
+        ("EtocSize", etoc.len() as u64),
+        ("ItocOffset", io),
+        ("ItocSize", il),
         ("ItocCrc", 0),
         ("GtocOffset", 0),
         ("GtocSize", 0),
@@ -452,31 +545,39 @@ fn cpk(o: &mut Out, v: Vec<File>) -> Result<()> {
         ("HtocSize", 0),
         ("HgtocOffset", 0),
         ("HgtocSize", 0),
-        ("EnabledPackedSize", packed),
-        ("EnabledDataSize", total),
+        // These two look mixed up, but it is what CRI's tool writes.
+        ("EnabledPackedSize", 2 * total),
+        ("EnabledDataSize", packed + total),
         ("Files", v.len() as u64),
-        ("Directories", dirs.len() as u64),
         ("Align", align),
         ("Sorted", 1),
-        ("CpkMode", 1),
+        ("EnableTocCrc", 0),
+        ("EnableFileCrc", 0),
+        ("CpkMode", mode),
     ] {
         set(n, x);
     }
-    let wrap = |m: &[u8], b: Vec<u8>| {
-        let mut o = m.to_vec();
-        o.extend(0xffu32.to_le_bytes());
-        o.extend((b.len() as u64).to_le_bytes());
-        o.extend(b);
-        o
-    };
-    let b = wrap(b"CPK ", hd.write());
-    if b.len() > 0x7fa {
+    if hd.num(0, "Directories") != 0 {
+        set_dirs(&mut hd, dirs.len() as u64);
+    }
+    let mut one = b"CPK ".to_vec();
+    let b = hd.write();
+    one.extend(0xffu32.to_le_bytes());
+    one.extend((b.len() as u64).to_le_bytes());
+    one.extend(b);
+    if one.len() > 0x7fa {
         return msg("the header of this CPK is too large");
     }
-    o.patch(0, &b)?;
-    o.patch(0x7fa, b"(c)CRI")?;
-    let b = wrap(b"TOC ", t.write());
-    o.patch(toc, &b)
+    o.patch(0, &one)?;
+    if let Some((at, b)) = itoc {
+        o.patch(at, &b)?;
+    }
+    o.patch(0x7fa, b"(c)CRI")
+}
+fn set_dirs(h: &mut Utf, n: u64) {
+    if let Some(c) = h.col("Directories") {
+        h.rows[0][c] = Cell::Int(n);
+    }
 }
 
 // --------------------------------------------------------------- Kirikiri

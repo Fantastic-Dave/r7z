@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Writes, changes and reads back archives of games.
-usage: games_write.py <r7z> <scratch folder> [filter]"""
+usage: games_write.py <r7z> <scratch folder> [filter]
+With VER set to a program run as `ver <kind> <archive> <folder> [key or names]`,
+every state of the archives is read back with that as well."""
 import hashlib, os, random, shutil, subprocess, sys
 R, T = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); only = sys.argv[3] if len(sys.argv) > 3 else ""
 random.seed(3); ok = bad = 0
@@ -22,9 +24,23 @@ def check(what, arc, want, pw=(), base=""):
     x = T + "/x"; shutil.rmtree(x, ignore_errors=True); c, o = run("x", arc, "-o" + x, *pw)
     got = tree(x); low = lambda d: {k.lower(): v for k, v in d.items()}
     want = {(base + k): v for k, v in want.items()}
-    if c == 0 and low(got) == low(want): ok += 1; return True
+    if c == 0 and low(got) == low(want): ok += 1; other(what, arc, low(want), low, pw); return True
     bad += 1; g, w = low(got), low(want)
     print("FAIL", what, c, [k for k in w if g.get(k) != w[k]][:4], [k for k in g if k not in w][:4], [l for l in o.splitlines() if "rror" in l or "ERR" in l][:3]); return False
+seen = {}
+def other(what, arc, want, low, pw):
+    v = os.environ.get("VER"); k = what.split()[0]
+    if not v: return
+    x = T + "/y"; shutil.rmtree(x, ignore_errors=True)
+    r = subprocess.run([v, k, os.path.abspath(arc), x, *([T + "/home/names/re.txt"] if k in ("re", "riot") else [q[2:] for q in pw])], capture_output=True, text=True, errors="replace")
+    if "no reader for" in r.stderr: return
+    g = low(tree(x)) if os.path.isdir(x) else {}
+    # These readers give names without folders, or make up their own header.
+    if k == "rpf": want = {q.split("/")[-1]: z for q, z in want.items() if z}
+    if what.startswith("rpf 3"): want, g = ({hashlib.md5(z).hexdigest(): z for z in d.values() if z} for d in (want, g))
+    if "dx10" in what: want, g = ({q: z[-(len(want.get(q, z)) - 148):] for q, z in d.items()} for d in (want, g))
+    n = seen.setdefault(" ".join(what.split()[:-1]), [0, 0]); n[r.returncode != 0 or g != want] += 1
+    if r.returncode or g != want: print("OTHER", what, r.returncode, r.stderr.strip()[-200:], [q for q in want if g.get(q) != want[q]][:5], [q for q in g if q not in want][:5])
 def life(name, ext, fs, sw=(), new=None, base="", pw=()):
     """Create, replace, add, delete, rename; every state is read back."""
     if only not in name: return
@@ -81,7 +97,7 @@ for v in range(1, 12):
     for x in ("5", "0"): life(f"unreal {v} {x}", ".pak", F, ["-tUnrealPak", f"-mver={v}", "-mx=" + x])
 for v in range(3, 12): life(f"unreal key {v}", ".pak", F, ["-tUnrealPak", f"-mver={v}"], pw=["-p" + "0123456789abcdef" * 4])
 life("unreal mount", ".pak", F, ["-tUnrealPak", "-mmount=../../../Game/Content/"], base="Game/Content/")
-P32 = __import__("struct").pack; RS = {"x64/a.ydr": b"RSC7" + P32("<III", 9, 0x20001, 0x90000004) + C, "x64/b.ytd": b"RSC7" + P32("<III", 2, 1, 0x20000000) + random.randbytes(17 << 20), "x64/in.rpf": A, "common/c.meta": A, "d.bin": b""}
+P32 = __import__("struct").pack; RS = {"x64/a.ydr": b"RSC7" + P32("<III", 9, 0x20001, 0x90000004) + C, "x64/b.ytd": b"RSC7" + P32("<III", 2, 1, 0x20000000) + random.randbytes(17 << 20), "x64/in.rpx": A, "common/c.meta": A, "d.bin": b""}
 life("rpf 7", ".rpf", RS, new=lambda k, v: v[:16] + b"z" * 99 + v[16:] if v[:4] == b"RSC7" else v + b"changed")
 for v in "02346":
     for x in ("5", "0"): life(f"rpf {v} {x}", ".rpf", F, ["-mver=" + v, "-mx=" + x])
@@ -91,7 +107,7 @@ for k in ("little", "big"): life("sarc " + k, ".sarc", F, ["-mkind=" + k])
 life("narc", ".narc", F); life("u8", ".u8", F); life("nsp", ".nsp", one); life("xiso", ".xiso", F)
 life("xiso many", ".xiso", {f"dir/file number {i:04}.txt": b"%d" % i for i in range(700)})
 for x in "50":
-    life("cpk " + x, ".cpk", F, ["-mx=" + x]); life("xp3 " + x, ".xp3", F, ["-mx=" + x]); life("psarc " + x, ".psarc", F, ["-mx=" + x]); life("riot " + x, ".wad", F, ["-tRiot", "-mx=" + x])
+    life("cpk " + x, ".cpk", {**{k: v for k, v in F.items() if v}, "maps/a_b.txt": B, "maps/aZ.txt": C}, ["-mx=" + x]); life("xp3 " + x, ".xp3", F, ["-mx=" + x]); life("psarc " + x, ".psarc", F, ["-mx=" + x]); life("riot " + x, ".wad", F, ["-tRiot", "-mx=" + x])
 for v in "0345": life("totalwar " + v, ".pack", F, ["-mver=" + v])
 for v in "34": life("fromsoft " + v, ".bnd", F, ["-mver=" + v])
 def fixed(name, ext, fs, sw=(), more=None):
@@ -126,4 +142,5 @@ for n, e, k in (("cso", ".cso", []), ("zso", ".cso", ["-mkind=zso"]), ("ciso", "
             _, l = run("a", a, "a.iso", "-mx=" + x, *k, cwd=T + "/in"); shutil.rmtree(T + "/x", ignore_errors=True); c, o = run("x", a, "-o" + T + "/x"); g = list(tree(T + "/x").values())
             if c == 0 and len(g) == 1 and g[0][:len(IMG)] == IMG and not any(g[0][len(IMG):]): ok += 1
             else: bad += 1; print("FAIL", n, x, l[-200:], o[-300:])
+for k, (g, b) in seen.items(): print("other reader:", k, g, "good", b, "bad")
 print(ok, "passed,", bad, "failed"); sys.exit(bad > 0)

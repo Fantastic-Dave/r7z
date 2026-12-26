@@ -377,7 +377,8 @@ pub fn open_bsa(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             at += k;
             l = l.saturating_sub(k);
         }
-        let path = format!("{dir}/{name}");
+        // Files outside of any folder are kept in one named ".".
+        let path = if dir == "." || dir.is_empty() { name } else { format!("{dir}/{name}") };
         if zip {
             let size = le32(&s.get(at, 4)?, 0) as u64;
             let e = f.add(&path, size, Packed::new(&s, at + 4, l.saturating_sub(4), size, v == 105));

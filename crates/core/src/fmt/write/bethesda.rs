@@ -22,6 +22,7 @@ pub fn bsa(o: &mut Out, v: Vec<File>) -> Result<()> {
     for (i, f) in v.iter().enumerate() {
         let (d, n) = cut(&f.path);
         let (d, n) = (d.replace('/', "\\").to_lowercase(), n.to_lowercase());
+        let d = if d.is_empty() { ".".to_string() } else { d };
         if d.len() > 254 || n.len() > 255 {
             return msg(format!("{}: the name is too long", f.path));
         }

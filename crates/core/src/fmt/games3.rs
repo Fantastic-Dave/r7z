@@ -357,7 +357,7 @@ pub fn open_yaz(s: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
 
 // ------------------------------------------------------------- CRI's CPK
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Cell {
     Int(u64),
     Text(String),
@@ -372,6 +372,8 @@ impl Cell {
 #[derive(Clone, Default)]
 pub(super) struct Utf {
     pub name: String,
+    /// 0 for Shift-JIS, 1 for UTF-8.
+    pub enc: u16,
     pub cols: Vec<(String, u8, Option<Cell>)>,
     pub rows: Vec<Vec<Cell>>,
 }
@@ -398,7 +400,11 @@ impl Utf {
         if nr.checked_mul(rl.max(1)).map_or(true, |n| n > b.len()) || nr.checked_mul(nc).map_or(true, |n| n > 1 << 24) {
             return Err(e());
         }
-        let st = |o: u32| text(cstr(b.get(so.saturating_add(o as usize)..).unwrap_or(b"")));
+        let enc = be16(b, 0);
+        let st = |o: u32| {
+            let c = cstr(b.get(so.saturating_add(o as usize)..).unwrap_or(b""));
+            if enc == 0 && std::str::from_utf8(c).is_err() { encoding_rs::SHIFT_JIS.decode_without_bom_handling(c).0.into_owned() } else { text(c) }
+        };
         let get = |p: &mut usize, t: u8| -> Result<Cell> {
             let n = match t & 15 {
                 0 | 1 => 1,
@@ -418,7 +424,7 @@ impl Utf {
                 _ => Cell::Int(x.iter().fold(0, |a, b| a << 8 | *b as u64)),
             })
         };
-        let mut u = Utf { name: st(be32(b, 12)), ..Default::default() };
+        let mut u = Utf { name: st(be32(b, 12)), enc, ..Default::default() };
         let mut p = 24;
         for _ in 0..nc {
             let c = b.get(p..p + 5).ok_or_else(e)?;
@@ -448,16 +454,33 @@ impl Utf {
     pub fn str(&self, r: usize, n: &str) -> String {
         if let Some(Cell::Text(s)) = self.get(r, n) { s.clone() } else { String::new() }
     }
+    /// As CRI's own tool does it: a column that is the same in all rows is
+    /// kept once.
+    pub fn fold(&mut self) {
+        let n = self.rows.len();
+        for c in 0..self.cols.len() {
+            if n > 1 && self.cols[c].1 & 0x40 != 0 && self.rows.iter().all(|r| r[c] == self.rows[0][c]) {
+                self.cols[c].1 = self.cols[c].1 & 15 | 0x30;
+                self.cols[c].2 = Some(self.rows[0][c].clone());
+            }
+        }
+    }
     pub fn write(&self) -> Vec<u8> {
         let mut st = b"<NULL>\0".to_vec();
         let mut known: HashMap<String, u32> = HashMap::new();
         let mut put = |s: &str| {
             if s.is_empty() {
                 return 6;
+            } else if s == "<NULL>" {
+                return 0;
             }
             *known.entry(s.into()).or_insert_with(|| {
                 let o = st.len() as u32;
-                st.extend(s.bytes());
+                if self.enc == 0 {
+                    st.extend(&*encoding_rs::SHIFT_JIS.encode(s).0);
+                } else {
+                    st.extend(s.bytes());
+                }
                 st.push(0);
                 o
             })
@@ -506,7 +529,7 @@ impl Utf {
         }
         let mut o = b"@UTF".to_vec();
         o.extend(((dof + blob.len()) as u32).to_be_bytes());
-        o.extend(1u16.to_be_bytes());
+        o.extend(self.enc.to_be_bytes());
         o.extend((ro as u16).to_be_bytes());
         for v in [so as u32, dof as u32, name] {
             o.extend(v.to_be_bytes());
@@ -614,6 +637,15 @@ pub fn open_cpk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             put(&mut m, &name, base.wrapping_add(t.num(i, "FileOffset")), t.num(i, "FileSize"), t.num(i, "ExtractSize"), t.num(i, "ID"));
         }
         m.f.a.head = vec![1];
+        // Dates are in a table of their own, in the same order.
+        if let Some(d) = Some(h.num(0, "EtocOffset")).filter(|n| *n > 0).and_then(|n| cpk_table(&s, n, b"ETOC").ok()) {
+            for (i, e) in m.f.a.items.iter_mut().enumerate() {
+                let n = |k: u32| (d.num(i, "UpdateDateTime") >> k & 255) as u32;
+                if n(40) > 0 {
+                    e.mtime = Some(crate::util::from_unix(crate::util::unix_from_civil((d.num(i, "UpdateDateTime") >> 48) as i64, n(40).min(12), n(32).clamp(1, 31), n(24).min(23), n(16).min(59), n(8).min(59)), 0));
+                }
+            }
+        }
     } else if h.num(0, "ItocOffset") > 0 {
         // Files with numbers only.
         let t = cpk_table(&s, h.num(0, "ItocOffset"), b"ITOC")?;
