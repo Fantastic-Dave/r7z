@@ -5,6 +5,7 @@ pub mod fs;
 pub mod games;
 pub mod write;
 pub mod games3;
+pub mod par2;
 pub mod freearc;
 pub mod disc2;
 pub mod games2;
@@ -238,6 +239,9 @@ pub static FORMATS: &[Format] = &[
     f!("Pck", &["pck"], true, Some(|h| at(h, 0, b"GDPC")), games::open_pck),
     f!("Bsa", &["bsa"], true, Some(|h| at(h, 0, b"BSA\0") || at(h, 0, &[0, 1, 0, 0])), games::open_bsa),
     f!("Ba2", &["ba2"], true, Some(|h| at(h, 0, b"BTDX")), games::open_ba2),
+    f!("Par2", &["par2"], true, Some(par2::is_par2), par2::open),
+    f!("bzip3", &["bz3", "tbz3"], true, Some(|h| at(h, 0, b"BZ3v1")), single::open_bz3),
+    f!("snappy", &["sz", "tsz", "snappy"], true, Some(|h| at(h, 0, b"\xff\x06\0\0sNaPpY")), single::open_snappy),
     f!("FreeArc", &["arc", "bin"], false, Some(freearc::is_freearc), freearc::open),
     f!("Sarc", &["sarc", "bars"], true, Some(games3::is_sarc), games3::open_sarc),
     f!("Narc", &["narc", "carc"], true, Some(|h| at(h, 0, b"NARC")), games3::open_narc),
@@ -546,8 +550,9 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "7z" => sevenz_w::create(items, old, o, w, p),
         "zip" => zip::create(items, old, o, w, p),
         "tar" => tar::create(items, old, o, w, p),
+        "Par2" => par2::create(items, old, o, w, p),
         "wim" => wim::create(items, old, o, w, p),
-        "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip" => single::write(kind, items, old, o, w, p),
+        "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip" | "bzip3" | "snappy" => single::write(kind, items, old, o, w, p),
         _ if is_game(kind) => write::create(kind, items, old, o, w, p),
         _ => unsup(format!("creating {kind} archives")),
     }

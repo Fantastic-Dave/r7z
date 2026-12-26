@@ -225,6 +225,34 @@ pub fn open_lzma(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }),
     )))
 }
+pub fn open_bz3(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    let h = src.get(0, 9)?;
+    // Blocks are at most 511 MB; the decoder takes several times that.
+    if !h.starts_with(b"BZ3v1") || !(65 << 10..=511 << 20).contains(&le32(&h, 5)) {
+        return Err(Error::NotArchive);
+    }
+    let bs = le32(&h, 5) as u64;
+    let e = Entry { path: inner_name(&o.name, &[(".tbz3", ".tar"), (".bz3", "")]), ..Default::default() };
+    Ok(Box::new(mk("bzip3", src, e, "BZip3", Box::new(move |s| {
+        check_mem(bs * 6)?;
+        let d = bzip3_rs::read::Decoder::new(io::BufReader::new(s.reader(0, s.len()))).map_err(|e| Error::Data(e.to_string()))?;
+        Ok(Box::new(Calm(d)))
+    }))))
+}
+/// A library's decoder, whose panics become errors.
+struct Calm<R>(R);
+impl<R: Read> Read for Calm<R> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        super::calm(|| Ok(self.0.read(b)?)).map_err(|e| e.into())
+    }
+}
+pub fn open_snappy(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
+    if src.upto(0, 10)? != b"\xff\x06\0\0sNaPpY" {
+        return Err(Error::NotArchive);
+    }
+    let e = Entry { path: inner_name(&o.name, &[(".tsz", ".tar"), (".sz", ""), (".snappy", "")]), ..Default::default() };
+    Ok(Box::new(mk("snappy", src, e, "Snappy", Box::new(|s| Ok(Box::new(Calm(snap::read::FrameDecoder::new(s.reader(0, s.len())))))))))
+}
 pub fn open_zst(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let h = src.upto(0, 18)?;
     if h.len() < 5 || le32(&h, 0) != 0xfd2fb528 && le32(&h, 0) & 0xfffffff0 != 0x184d2a50 {
@@ -726,6 +754,17 @@ pub fn write(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wri
         "zstd" => {
             use super::sevenz_w::zstd_level;
             zstd::encode(zstd_level(level, &m)?, o.threads, it.e.size, &mut r, w)?
+        }
+        "bzip3" => {
+            let b = [1, 1, 4, 8, 8, 16, 16, 32, 64, 128][level.min(9) as usize];
+            let size = bzip3_rs::BlockSize::mib(b).map_err(|e| Error::Msg(e.to_string()))?;
+            let mut e = bzip3_rs::read::Encoder::new(&mut r, size).map_err(|e| Error::Msg(e.to_string()))?;
+            io::copy(&mut e, w)?;
+        }
+        "snappy" => {
+            let mut e = snap::write::FrameEncoder::new(&mut *w);
+            io::copy(&mut r, &mut e)?;
+            e.flush()?;
         }
         "brotli" => brotli::encode(level, o.threads, false, &mut r, w)?,
         "lz4" => lz4::encode(lz4::Kind::Lz4, level, o.threads, &mut r, w)?,

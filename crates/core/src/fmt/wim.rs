@@ -437,13 +437,18 @@ impl Archive for Wim {
 
 // -------------------------------------------------------------- writing
 
-pub fn create(items: Vec<NewItem>, old: Option<&dyn Archive>, _o: &WriteOpts, w: &mut dyn WriteSeek, prog: &mut dyn Progress) -> Result<()> {
+const CHUNK: usize = 1 << 15;
+fn fs_len(p: &std::path::Path) -> u64 {
+    std::fs::metadata(p).map_or(0, |m| m.len())
+}
+pub fn create(items: Vec<NewItem>, old: Option<&dyn Archive>, o: &WriteOpts, w: &mut dyn WriteSeek, prog: &mut dyn Progress) -> Result<()> {
     let base = w.stream_position()?;
     w.write_all(&[0; 0xd0])?;
     let mut blobs: Vec<([u8; 20], Res, u32)> = Vec::new();
     let mut idx: HashMap<[u8; 20], usize> = HashMap::new();
     let mut hashes = vec![[0u8; 20]; items.len()];
     let (mut files, mut dirs, mut total) = (0u64, 0u64, 0u64);
+    let mut packed = false;
     for (i, it) in items.iter().enumerate() {
         if it.e.is_dir {
             dirs += 1;
@@ -461,16 +466,62 @@ pub fn create(items: Vec<NewItem>, old: Option<&dyn Archive>, _o: &WriteOpts, w:
         let off = w.stream_position()?;
         let mut h = Sha1::new();
         let mut n = 0u64;
-        let mut buf = vec![0; 1 << 17];
+        // Pieces of 32 KB; a list of their places stands before them.
+        let guess = match &it.src {
+            ItemSrc::File(p) => fs_len(p),
+            _ => it.e.size.unwrap_or(0),
+        };
+        let pack = o.level > 0 && guess > 0;
+        let wide = if guess > u32::MAX as u64 { 8 } else { 4 };
+        let room = if pack { (guess.div_ceil(CHUNK as u64) - 1) * wide } else { 0 };
+        if pack {
+            io::copy(&mut io::repeat(0).take(room), w)?;
+        }
+        let mut list: Vec<u64> = vec![];
+        let mut at = 0u64;
+        let mut small = false;
         loop {
-            let k = r.read(&mut buf)?;
-            if k == 0 {
+            let buf = read_chunk(&mut r, CHUNK * 64)?;
+            if buf.is_empty() {
                 break;
             }
-            h.update(&buf[..k]);
-            w.write_all(&buf[..k])?;
-            n += k as u64;
-            prog.advance(k as u64)?;
+            h.update(&buf);
+            if pack {
+                let c: Vec<&[u8]> = buf.chunks(CHUNK).collect();
+                let z = super::write::each(&c, o.threads, |c| Ok(crate::codec::msft::xpress_pack(c, o.level)))?;
+                for (c, z) in c.iter().zip(&z) {
+                    list.push(at);
+                    let d = z.as_deref().unwrap_or(c);
+                    small |= z.is_some();
+                    w.write_all(d)?;
+                    at += d.len() as u64;
+                }
+            } else {
+                w.write_all(&buf)?;
+            }
+            n += buf.len() as u64;
+            prog.advance(buf.len() as u64)?;
+        }
+        let mut res = Res { pack: n, off: off - base, size: n, flags: 0 };
+        if pack {
+            if n != guess {
+                return msg(format!("{}: changed while it was read", it.e.path));
+            }
+            let end = w.stream_position()?;
+            w.seek(SeekFrom::Start(off))?;
+            if small && at + room < n {
+                for x in &list[1..] {
+                    w.write_all(&x.to_le_bytes()[..wide as usize])?;
+                }
+                w.seek(SeekFrom::Start(end))?;
+                res = Res { pack: at + room, off: off - base, size: n, flags: 4 };
+            } else {
+                // Nothing gained: once more, as it is.
+                let mut r = open_src(&it.src, old)?;
+                if io::copy(&mut r, w)? != n {
+                    return msg(format!("{}: changed while it was read", it.e.path));
+                }
+            }
         }
         if n == 0 {
             continue;
@@ -484,7 +535,8 @@ pub fn create(items: Vec<NewItem>, old: Option<&dyn Archive>, _o: &WriteOpts, w:
             w.seek(SeekFrom::Start(off))?;
         } else {
             idx.insert(h, blobs.len());
-            blobs.push((h, Res { pack: n, off: off - base, size: n, flags: 0 }, 1));
+            packed |= res.flags != 0;
+            blobs.push((h, res, 1));
         }
     }
     // Directory tree -> metadata resource
@@ -585,8 +637,9 @@ pub fn create(items: Vec<NewItem>, old: Option<&dyn Archive>, _o: &WriteOpts, w:
     let mut h = b"MSWIM\0\0\0".to_vec();
     h.extend_from_slice(&0xd0u32.to_le_bytes());
     h.extend_from_slice(&0x10d00u32.to_le_bytes());
-    h.extend_from_slice(&0u32.to_le_bytes()); // no compression
-    h.extend_from_slice(&0u32.to_le_bytes());
+    // Compressed, with XPRESS, or neither.
+    h.extend_from_slice(&if packed { 0x20002u32 } else { 0 }.to_le_bytes());
+    h.extend_from_slice(&if packed { CHUNK as u32 } else { 0 }.to_le_bytes());
     let mut guid = [0u8; 16];
     crate::crypto::random(&mut guid)?;
     h.extend_from_slice(&guid);

@@ -337,7 +337,7 @@ fn add(a: &Args) -> Result<i32> {
     }
     // foo.tar.gz / foo.tgz from several files: tar them on the way.
     let lname = path.to_string_lossy().to_ascii_lowercase();
-    let tarred = matches!(&*kind, "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip")
+    let tarred = matches!(&*kind, "gzip" | "bzip2" | "xz" | "lzma" | "zstd" | "brotli" | "lz4" | "lz5" | "lizard" | "lzip" | "bzip3" | "snappy")
         && (scan.items.len() != 1 || scan.items[0].e.is_dir)
         && (lname.contains(".tar.") || [".tgz", ".tpz", ".tbz", ".tbz2", ".txz", ".tlz", ".tzst", ".tbr", ".tlz4", ".tlz5", ".tliz"].iter().any(|e| lname.ends_with(e)));
     let total: u64 = scan.items.iter().filter_map(|i| i.e.size).sum();

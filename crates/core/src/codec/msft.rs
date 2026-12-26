@@ -865,3 +865,130 @@ pub fn lznt1(b: &[u8], size: usize) -> Result<Vec<u8>> {
     o.resize(size, 0);
     Ok(o)
 }
+
+/// Packs one piece of at most 64 KB the way WIM wants it; nothing if it does
+/// not shrink.
+pub fn xpress_pack(d: &[u8], level: u32) -> Option<Vec<u8>> {
+    if d.len() < 300 {
+        return None;
+    }
+    let depth = [1, 4, 8, 16, 24, 32, 64, 96, 192, 400][level.min(9) as usize];
+    let key = |p: usize| (d[p] as usize | (d[p + 1] as usize) << 8 | (d[p + 2] as usize) << 16).wrapping_mul(0x9e3779b1) >> 17 & 0x7fff;
+    let mut head = vec![-1i32; 1 << 15];
+    let mut prev = vec![-1i32; d.len()];
+    let find = |head: &[i32], prev: &[i32], p: usize| -> (usize, usize) {
+        let mut best = (0, 0);
+        if p + 3 > d.len() {
+            return best;
+        }
+        let max = d.len() - p;
+        let mut c = head[key(p)];
+        for _ in 0..depth {
+            if c < 0 {
+                break;
+            }
+            let q = c as usize;
+            if best.0 == 0 || p + best.0 < d.len() && d[q + best.0] == d[p + best.0] {
+                let n = (0..max).take_while(|i| d[q + i] == d[p + i]).count();
+                if n > best.0 {
+                    best = (n, p - q);
+                    if n >= 256 || n == max {
+                        break;
+                    }
+                }
+            }
+            c = prev[q];
+        }
+        if best.0 < 3 { (0, 0) } else { best }
+    };
+    // Literals, or lengths with distances.
+    let mut items: Vec<(u32, u32)> = vec![];
+    let mut p = 0;
+    let put = |head: &mut Vec<i32>, prev: &mut Vec<i32>, p: usize| {
+        if p + 3 <= d.len() {
+            let k = key(p);
+            prev[p] = head[k];
+            head[k] = p as i32;
+        }
+    };
+    while p < d.len() {
+        let (n, dist) = find(&head, &prev, p);
+        put(&mut head, &mut prev, p);
+        let wait = level > 2 && n > 0 && n < 64 && find(&head, &prev, p + 1).0 > n;
+        // Far matches of three bytes cost more than they save.
+        if n == 0 || wait || n == 3 && dist > 4096 {
+            items.push((d[p] as u32, 0));
+            p += 1;
+        } else {
+            items.push((n as u32, dist as u32));
+            for i in 1..n {
+                put(&mut head, &mut prev, p + i);
+            }
+            p += n;
+        }
+    }
+    let sym = |&(n, dist): &(u32, u32)| if dist == 0 { n as usize } else { 256 | (dist.ilog2() << 4) as usize | (n - 3).min(15) as usize };
+    let mut freq = vec![0u32; 512];
+    items.iter().for_each(|i| freq[sym(i)] += 1);
+    freq[256] += 1; // the end
+    let mut lens = vec![0u8; 512];
+    super::bits::code_lengths(&freq, 15, &mut lens);
+    let codes = super::bits::codes(&lens, false);
+    let mut o: Vec<u8> = lens.chunks(2).map(|c| c[0] | c[1] << 4).collect();
+    // Words of bits have their places kept two ahead of the plain bytes.
+    let (mut a, mut b) = (256, 258);
+    o.extend([0; 4]);
+    let (mut buf, mut cnt) = (0u32, 0u32);
+    let mut bits = |o: &mut Vec<u8>, v: u32, n: u32| {
+        cnt += n;
+        buf = buf << n | v;
+        if cnt > 16 {
+            cnt -= 16;
+            let w = (buf >> cnt) as u16;
+            o[a..a + 2].copy_from_slice(&w.to_le_bytes());
+            a = b;
+            b = o.len();
+            o.extend([0; 2]);
+        }
+        (a, cnt, buf)
+    };
+    let mut last = (0, 0, 0);
+    for i in &items {
+        let s = sym(i);
+        last = bits(&mut o, codes[s], lens[s] as u32);
+        if i.1 > 0 {
+            let n = i.0 - 3;
+            if n >= 15 {
+                if n < 15 + 255 {
+                    o.push((n - 15) as u8);
+                } else {
+                    o.push(255);
+                    o.extend((n as u16).to_le_bytes());
+                }
+            }
+            let k = i.1.ilog2();
+            last = bits(&mut o, i.1 - (1 << k), k);
+        }
+        if o.len() + 8 > d.len() {
+            return None;
+        }
+    }
+    let _ = last;
+    let (a, cnt, buf) = bits(&mut o, codes[256], lens[256] as u32);
+    let w = (buf << (16 - cnt)) as u16;
+    o[a..a + 2].copy_from_slice(&w.to_le_bytes());
+    (o.len() < d.len()).then_some(o)
+}
+#[cfg(test)]
+mod xpress_tests {
+    #[test]
+    fn round() {
+        let mut d: Vec<u8> = (0..32768u32).map(|i| (i * i / 977 % 61) as u8 + if i % 400 < 300 { b'a' } else { 0 }).collect();
+        d.truncate(32700);
+        d[9000..18000].fill(7);
+        for l in [1, 5, 9] {
+            let z = super::xpress_pack(&d, l).unwrap();
+            assert_eq!(super::xpress_huff(&z, d.len()).unwrap(), d);
+        }
+    }
+}
