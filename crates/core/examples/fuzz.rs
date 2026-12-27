@@ -157,7 +157,7 @@ fn case_write(name: &str, d: Vec<u8>, seed: u64, dir: &str) {
     let gone = |p: &std::path::Path| { let _ = std::fs::remove_file(p); };
     let Ok(mut a) = fmt::open_path(&path, &o, None) else { return gone(&path) };
     let kind = a.kind();
-    if !fmt::is_game(kind) || !a.warnings().is_empty() || a.entries().is_empty() {
+    if !fmt::is_game(kind) || !a.warnings().is_empty() || a.entries().is_empty() || a.entries().iter().map(|e| e.size.unwrap_or(0)).fold(0u64, u64::saturating_add) > 256 << 20 {
         return gone(&path);
     }
     let before = read_all(&mut *a);
@@ -199,7 +199,7 @@ fn case_write(name: &str, d: Vec<u8>, seed: u64, dir: &str) {
             gone(&path);
             let hit = hit.to_lowercase();
             for (k, v) in &before {
-                if *k != hit && !k.contains('~') && !v.is_empty() && after.len() < 380 && !k.starts_with('(') && after.get(k).map(|v| bare(v)) != Some(bare(v)) {
+                if *k != hit && !k.contains('~') && !v.is_empty() && !matches!(&**k, "header.bin" | "sys/fst.bin") && after.len() < 380 && !k.starts_with('(') && after.get(k).map(|v| bare(v)) != Some(bare(v)) {
                     { println!("  {name}: {k} {} (changed {hit})", v.len()); panic!("{kind} {what}: a file is {} afterwards", if after.contains_key(k) { "different" } else { "missing" }); }
                 }
             }

@@ -42,6 +42,13 @@ pub fn create(kind: &str, o: &mut Out, v: Vec<File>) -> Result<()> {
         let size = if k == 2 { get(len)?.saturating_sub(off) } else { get(len)? };
         slots.push(Some(Slot { at: r.code, len, unit, kind: k, off: off * unit, size }));
     }
+    // Files that lie on the tables would spoil them, or the other way round.
+    let base = if kind == "Rarc" { be32(&old.get(12, 4)?, 0) as u64 + 0x20 } else { 0 };
+    let fields = || slots.iter().flatten().flat_map(|s| [s.at, s.len]);
+    let (lo, hi) = if kind == "Nds" { (fields().min().unwrap_or(0), fields().max().unwrap_or(0) + 4) } else { (0, fields().max().unwrap_or(0) + 4) };
+    if slots.iter().flatten().any(|s| s.size > 0 && (s.off + base < hi && s.off + base + s.size > lo || s.off + base < 0x200 && kind == "Nds" || s.off + base + s.size > old.len())) {
+        return Err(Error::Data("files lie on top of the tables; nothing was changed".into()));
+    }
     if kind == "Nds" { nds(o, &old, &v, slots) } else { again(kind, o, &old, &v, slots) }
 }
 fn note(o: &mut Out, s: &Slot, off: u64, size: u64) -> Result<()> {

@@ -31,6 +31,8 @@ for m in LZMA PPMd BZip2 Deflate Deflate64 Copy; do pair 7z -m0=$m; done
 for f in BCJ BCJ2 Delta:4 ARM ARMT PPC SPARC IA64 ARM64; do pair 7z -mf=$f; done
 pair 7z -m0=LZMA:lc=4:lp=2:pb=0; pair 7z -m0=PPMd:o=32:mem=64k; pair 7z -m0=lzma2:d=1m:c=2m -mmt4
 P=-ppässword; pair 7z $P; pair 7z $P -mhe=on; pair 7z $P -mhe -m0=PPMd -mf=BCJ2; pair 7z $P -mx9
+# Once 7-Zip refused one in three of these, by the random bytes in them.
+for i in $(seq 20); do rm -f x.7z; "$R" a x.7z in -mx9 -ppw >l1 2>&1 </dev/null; if 7z t x.7z -ppw >l4 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL encrypted, round $i"; fi; done
 P=-psecret; for e in ZipCrypto AES128 AES192 AES256; do pair zip $P -mem=$e; done; P=
 for m in LZMA PPMd BZip2 Deflate64 Copy; do pair zip -mm=$m; done
 pair zip -mm=PPMd:o=16:mem=1m -mx9; pair tar

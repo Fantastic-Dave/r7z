@@ -309,6 +309,33 @@ enum Main {
     Brotli(u32),
     Lz(lz4::Kind, u32),
 }
+/// Puts the coders in the order 7-Zip writes them: encryption, compression,
+/// filter. Any order is valid, but 7-Zip 23.01 fails now and then to read
+/// encrypted folders with BCJ2 that begin with the filter.
+fn outside_first(mut f: Folder) -> Folder {
+    let n = f.coders.len();
+    let ins: Vec<usize> = f.coders.iter().map(|c| c.nin).collect();
+    let all: usize = ins.iter().sum();
+    let turn = |i: usize| {
+        let (mut c, mut at) = (0, 0);
+        while i >= at + ins[c] {
+            at += ins[c];
+            c += 1;
+        }
+        // Inputs of one coder stay in their order.
+        all - at - ins[c] + (i - at)
+    };
+    for b in &mut f.binds {
+        *b = (turn(b.0), n - 1 - b.1);
+    }
+    f.binds.reverse();
+    for p in &mut f.packed {
+        *p = turn(*p);
+    }
+    f.coders.reverse();
+    f.unpack.reverse();
+    f
+}
 impl Chain {
     fn new(o: &WriteOpts) -> Result<Self> {
         let mut main = None;
@@ -436,7 +463,7 @@ impl Chain {
             }
             order.push(bind_to);
             f.packed = order;
-            return Ok((f, packs));
+            return Ok((outside_first(f), packs));
         }
         let mut chain: Vec<(Coder, u64)> = Vec::new();
         let mut o = CountW::new(w);
@@ -462,7 +489,7 @@ impl Chain {
             f.unpack.push(u);
         }
         f.packed.push(f.coders.len() - 1);
-        Ok((f, packs))
+        Ok((outside_first(f), packs))
     }
     /// Runs `f` with a writer that encrypts if there is a password. Returns
     /// the AES coder with its output (= compressed) size.

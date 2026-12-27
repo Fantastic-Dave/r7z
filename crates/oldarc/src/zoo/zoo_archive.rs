@@ -71,8 +71,13 @@ impl<T: Read + Seek> ZooArchive<T> {
 
             CompressionMethod::CompressedLh5 => {
                 let mut decoder = DecoderAny::new_from_compression(delharc::CompressionMethod::Lh5, compressed_buffer.as_slice());
-                let mut decompressed_buffer = vec![0; header.org_size as usize];
-                decoder.fill_buffer(&mut decompressed_buffer)?;
+                // Grows as the data comes: the stated size may be made up.
+                let mut decompressed_buffer = vec![];
+                while decompressed_buffer.len() < header.org_size as usize {
+                    let at = decompressed_buffer.len();
+                    decompressed_buffer.resize((at + (1 << 20)).min(header.org_size as usize), 0);
+                    decoder.fill_buffer(&mut decompressed_buffer[at..])?;
+                }
                 decompressed_buffer
             }
 

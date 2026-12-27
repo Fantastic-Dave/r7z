@@ -218,7 +218,7 @@ fn archive_path(a: &Args, kind: &mut String) -> Result<PathBuf> {
         *kind = f.name.into();
     } else if let Some(f) = fmt::by_ext(&ext).filter(|_| a.sfx.is_none()) {
         *kind = f.name.into();
-        let can: Vec<&str> = fmt::FORMATS.iter().filter(|f| f.write && f.exts.contains(&&*ext)).map(|f| f.name).collect();
+        let can: Vec<&str> = fmt::FORMATS.iter().filter(|f| fmt::can_create(f) && f.exts.contains(&&*ext)).map(|f| f.name).collect();
         if can.iter().any(|k| fmt::is_game(k)) {
             // Several games share an extension; an archive that is there tells.
             if Path::new(&n).is_file() {

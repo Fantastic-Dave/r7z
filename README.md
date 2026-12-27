@@ -28,7 +28,7 @@ Files copied in `r7zfm` can be pasted in Explorer and the other way round; what 
 
 ## Formats
 
-- **Create and extract:** 7z (LZMA2, LZMA, PPMd, BZip2, Deflate, zstd, Brotli, LZ4, LZ5, Lizard), zip, tar, wim, gzip, bzip2, xz, lzma, zstd, brotli, lz4, lz5, lizard, lzip, bzip3, snappy; iso discs (also bootable), cso, zso, dax, gcz, wux; PAR2 recovery data; and the game archives below
+- **Create and extract:** 7z (LZMA2, LZMA, PPMd, BZip2, Deflate, zstd, Brotli, LZ4, LZ5, Lizard), zip, tar, wim, gzip, bzip2, xz, lzma, zstd, brotli, lz4, lz5, lizard, lzip, bzip3, snappy; cab, lzh, arj, zoo, alz, egg, cpio, ar/deb, xar, asar, mar, Z, lzop, pmd, SZDD, uuencode, yEnc, base64; iso discs (also bootable), cso, zso, dax, gcz, wux, isz, ecm; vhd, vhdx, vdi, vmdk, qcow2, QED, Parallels, dmg, Android simg, DiskCopy; FAT, squashfs, cramfs, romfs; PAR2 recovery data; and the game archives below
 - **Archives:** rar (1.5 to 7), FreeArc, cab, arj, lzh, zpaq, ace, uha, arc/pak, zoo, ha, jar (ARJ's), uc2, sqz, hyp, alz, egg, lzx, dms, cpio, ar/deb, rpm, xar/pkg, asar, mar, warc, lzop, lrzip, rzip, Z, LZFSE, pbzx, PowerPacker, Squeeze, Crunch, lbr
 - **Classic Macintosh:** StuffIt, StuffIt 5, StuffIt X, Compact Pro, PackIt, BinHex, MacBinary, AppleSingle
 - **Installers and programs:** Inno Setup (4.2.5 on, with file names), NSIS, InstallShield cabinets, msi, PyInstaller, AppImage, .NET single files, AutoIt, exe/dll, 16-bit exe and vxd, elf, mach-o, wasm, coff
@@ -71,6 +71,22 @@ GameMaker's textures, sounds and strings come out as files, the rest as raw bloc
 
 GTA V resources come out as RSC7 files, those of GTA VI and Red Dead Redemption 2 as unpacked RSC8 files. Unreal assets come out as they are stored; IoStore's are not converted back to the older kind.
 
+### Writing archives and disk images
+
+| Format | Change later | `-m` settings |
+|---|---|---|
+| cab | yes | `-mkind=lzx` (default, best), `lzx:15` to `lzx:21` for the window, `mszip` (quick), `copy`. All that Windows' expand and Explorer read. Files under 2 GB each; signatures are not kept |
+| lzh | yes | `-mver=5` (default), 6 or 7 for the methods -lh5- to -lh7- |
+| arj, zoo, alz, egg, cpio, xar, asar, mar, uue, yenc | yes | |
+| ar, deb | yes | A static library with a list of symbols is left alone |
+| Z, lzop, pmd, SZDD (`setup.ex_`), base64, compressed swf | one file | |
+| vhd, vhdx, vdi, vmdk, qcow2, QED, hdd, simg, dmg, isz, ecm, DiskCopy | one file, the raw image | `-mkind=fixed` for a vhd of fixed size. Empty parts take no room; qcow2, dmg and isz are compressed |
+| squashfs | yes | `-mkind=gzip` (default) or `zstd`. Owners and links stay; images with extended attributes or devices are refused |
+| cramfs, romfs | yes | `-mlabel=` for romfs |
+| FAT | no | `-msize=1440k`, `64m` ... (by itself as small as it can be), `-mlabel=`. FAT12, 16 or 32 by size. Not bootable |
+
+Such as `r7z a drivers.cab folder`, `r7z a -tVHDX disk.vhdx disk.img`, `r7z a -tFAT floppy.img files -msize=1440k`. What is inside a disk image cannot be changed in place: extract the image, change it, pack it again.
+
 ### Writing game archives
 
 Files can be added, replaced, renamed and deleted with the usual commands (`a u d rn`) or in the file manager. Whatever you do not touch keeps its stored bytes, and the archive keeps its version, order and flags. The new archive is written beside the old one and read back before it takes its place, but **keep a copy of the game's original anyway**.
@@ -102,6 +118,8 @@ Files can be added, replaced, renamed and deleted with the usual commands (`a u 
 | dcx, szs, cso, dax, gcz, wux | one file | no | `-mkind=zstd` for dcx, `zso` or `ciso` for cso |
 | Unity bundles and `.assets` | no | replace objects | textures need the size and pixel format they had |
 | GameMaker | no | replace textures and sounds | |
+| DS cartridge (nds), GameCube disc (gcm), rarc, Wwise pck | no | replace files | Programs and tables stay as they are |
+| Wwise bnk | no | replace, add and delete sounds | named by number, such as 123456.wem |
 
 Several kinds share the extension `.pak`, `.dat` or `.img`: name the one you want, as in `r7z a -tUnrealPak -mver=8 mod_P.pak Content`. The file manager's Compress window lists them by game.
 
@@ -132,10 +150,11 @@ Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLA
 
 ### Tested only with files made for the purpose
 
-No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, Fallout dat, Larian, The Witcher 3, Cyberpunk 2077, RE Engine, GameMaker, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas, and every game, console and disc format added since: cpk, sarc, narc, u8, xp3, Sims, Total War, League of Legends, FromSoftware, Minecraft, psarc, pbp, nsp, Xbox discs, GameCube and Wii discs, daa, uif, cif, c2d, dax, wux, LUKS, BitLocker. (Archives r7z writes for these were read back without a difference by programs of other people: Unreal pak, BSA, BA2, Larian, The Witcher 3, RE Engine, mpq, vpk, Ren'Py, RPG Maker, rpf but for GTA VI's, cpk, xp3, sarc, narc, u8, nsp, psarc, League of Legends, Xbox discs, and Total War from Rome II on. Not so checked: Cyberpunk 2077, GameMaker, Fallout dat, FromSoftware, The Sims, Minecraft, pbp, older Total War. Btrfs and XFS were compared with what Linux itself reads. Unreal pak was tested with files from Epic's own tool, Oodle with real samples, mpq with StormLib, Unity with four bundles from games and made-up files of every version since 5.1, Ren'Py and RPG Maker with one sample of each kind.) CASC and SqPack were tested only with files made by `tests/mk_online.py`, not with a game; CascLib and ironworks read the same contents from those files (but for one SqPack file with a clashing hash, which ironworks does not handle). Not tried on any file at all: CASC's own LZ4 frames, Diablo II from Steam, STFS, rarc, xci, 3ds, cia, Wwise, FMOD, id Tech, BlindWrite, rvz with generated padding, StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
+No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, Fallout dat, Larian, The Witcher 3, Cyberpunk 2077, RE Engine, GameMaker, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas, and every game, console and disc format added since: cpk, sarc, narc, u8, xp3, Sims, Total War, League of Legends, FromSoftware, Minecraft, psarc, pbp, nsp, Xbox discs, GameCube and Wii discs, daa, uif, cif, c2d, dax, wux, LUKS, BitLocker, and changed nds, gcm, rarc, bnk and Wwise pck files. (Archives r7z writes for these were read back without a difference by programs of other people: Unreal pak, BSA, BA2, Larian, The Witcher 3, RE Engine, mpq, vpk, Ren'Py, RPG Maker, rpf but for GTA VI's, cpk, xp3, sarc, narc, u8, nsp, psarc, League of Legends, Xbox discs, and Total War from Rome II on. Not so checked: Cyberpunk 2077, GameMaker, Fallout dat, FromSoftware, The Sims, Minecraft, pbp, older Total War. Btrfs and XFS were compared with what Linux itself reads. Unreal pak was tested with files from Epic's own tool, Oodle with real samples, mpq with StormLib, Unity with four bundles from games and made-up files of every version since 5.1, Ren'Py and RPG Maker with one sample of each kind.) CASC and SqPack were tested only with files made by `tests/mk_online.py`, not with a game; CascLib and ironworks read the same contents from those files (but for one SqPack file with a clashing hash, which ironworks does not handle). Not tried on any file at all: CASC's own LZ4 frames, Diablo II from Steam, STFS, rarc, xci, 3ds, cia, Wwise, FMOD, id Tech, BlindWrite, rvz with generated padding, StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
 
 ### Not there
 
+- Cabinets in several parts, and Quantum, when writing
 - UHA 0.4 and older; `.sq2` and `.ue2`; encrypted ARJ; lrzip 0.12 and encrypted lrzip
 - ZFS RAID-Z and pools of several disks; Windows' delta packages (dcm, dcn, dcd)
 - btrfs spread over several disks by RAID 0, 5, 6 or 10; the log of a btrfs or XFS disk that was not shut down cleanly; F2FS, VMFS; The name tables of older StarCraft II and Heroes of the Storm versions; Call of Duty's own archives (ff, xpak); PlayStation 3 and 4 pkg; bsc, KGB, PAQ; TeleDisk, CopyQM and NDIF images
@@ -143,7 +162,7 @@ No original file was at hand for these, so expect the odd surprise: Inno Setup b
 - 7-Zip ZS's chained ciphers; DiskDoubler; NowCompress; Wise and VISE installers; encrypted StuffIt before version 5
 - Custom RAR 3 filter programs
 - The uninstaller that NSIS builds on the user's machine is not reconstructed
-- Creating most of the read-only formats above; wim with LZX or LZMS (it is written with XPRESS)
+- Writing rar (its licence forbids it), ace, uha and StuffIt (their makers' own), programs and installers, the big file systems (ntfs, ext4, btrfs, apfs ...), chd, rvz and wbfs, signed or encrypted packages (xci, cia, msi signatures), FreeArc and zpaq; wim with LZX or LZMS (it is written with XPRESS)
 - Updating multi-volume archives
 - Unity before 5 beyond raw objects, Unity Switch and console textures; ba2 textures for PS4; mpq's patch chains; Unreal paks with a frozen index; RDR2 for consoles; GTA V for PS4
 - A shell extension DLL and drag-and-drop out of the file manager window; `7z.dll` for use by other programs

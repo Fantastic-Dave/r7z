@@ -368,6 +368,9 @@ pub fn open_arj(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             }
             p += x + 4;
         }
+        if n < 30 {
+            return data("ARJ header");
+        }
         let fs = b[0] as usize;
         let mut nm = b.get(fs..n).unwrap_or(b"").splitn(3, |c| *c == 0);
         let name = nm.next().unwrap_or(b"");

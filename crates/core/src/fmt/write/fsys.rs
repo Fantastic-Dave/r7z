@@ -56,6 +56,9 @@ fn nodes(o: &mut Out, v: Vec<File>, name_max: usize) -> Result<Vec<Node>> {
         }
         let mut at = 0;
         let parts: Vec<&str> = f.path.split('/').filter(|p| !matches!(*p, "" | ".")).collect();
+        if parts.is_empty() && !f.e.is_dir {
+            return msg("a file has no name; the old image may be damaged");
+        }
         for (i, p) in parts.iter().enumerate() {
             let last = i + 1 == parts.len();
             if p.len() > name_max || *p == ".." {

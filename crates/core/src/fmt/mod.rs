@@ -557,6 +557,10 @@ pub(crate) fn open_as(p: &std::path::Path, name: String, o: &OpenOpts, force: Op
 pub fn is_single(kind: &str) -> bool {
     write::SINGLE.contains(&kind)
 }
+/// Whether new archives of this kind can be made.
+pub fn can_create(f: &Format) -> bool {
+    f.write && !write::CHANGED.contains(&f.name)
+}
 /// Of those written by the same code as games: does the case of names count?
 pub fn is_cased(kind: &str) -> bool {
     write::CASED.contains(&kind)

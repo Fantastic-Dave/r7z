@@ -127,7 +127,7 @@ impl Kind {
     }
     /// Whether the level means anything.
     fn packs(&self) -> bool {
-        !matches!(self.kind, "tar" | "Par2" | "Sarc" | "Narc" | "U8" | "Nsp" | "Pbp" | "TotalWar" | "Mix" | "Big" | "Meg" | "Iso" | "Xiso" | "Wux" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
+        !matches!(self.kind, "tar" | "Par2" | "Ar" | "Cpio" | "Asar" | "Mar" | "UUencode" | "yEnc" | "Base64" | "Z" | "ROMFS" | "FAT" | "VHD" | "VHDX" | "VDI" | "VMDK" | "Parallels" | "Sparse" | "Ecm" | "Sarc" | "Narc" | "U8" | "Nsp" | "Pbp" | "TotalWar" | "Mix" | "Big" | "Meg" | "Iso" | "Xiso" | "Wux" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
     }
 }
 const fn k(label: &'static str, ext: &'static str) -> Kind {
@@ -137,7 +137,7 @@ const fn g(label: &'static str, kind: &'static str, ext: &'static str, set: &'st
     Kind { label, kind, ext, set }
 }
 /// Where a new group starts in the list below.
-const GROUPS: [(usize, &str); 2] = [(16, "Disc images"), (23, "For games")];
+const GROUPS: [(usize, &str); 4] = [(16, "Other archives"), (35, "Disc images"), (44, "Disks and file systems"), (58, "For games")];
 const KINDS: &[Kind] = &[
     k("7z", "7z"),
     k("zip", "zip"),
@@ -155,6 +155,25 @@ const KINDS: &[Kind] = &[
     k("bzip3", "bz3"),
     k("snappy", "sz"),
     g("Recovery data (par2)", "Par2", "par2", &[]),
+    g("Cabinet (cab)", "Cab", "cab", &[]),
+    g("Cabinet, quick (cab, MSZip)", "Cab", "cab", &[("kind", "mszip")]),
+    g("LHA (lzh)", "Lzh", "lzh", &[]),
+    g("ARJ (arj)", "Arj", "arj", &[]),
+    g("ZOO (zoo)", "Zoo", "zoo", &[]),
+    g("ALZip (alz)", "Alz", "alz", &[]),
+    g("ALZip (egg)", "Egg", "egg", &[]),
+    g("cpio", "Cpio", "cpio", &[]),
+    g("ar, Debian package (deb)", "Ar", "a", &[]),
+    g("xar", "Xar", "xar", &[]),
+    g("Electron app (asar)", "Asar", "asar", &[]),
+    g("Mozilla update (mar)", "Mar", "mar", &[]),
+    g("compress (Z)", "Z", "Z", &[]),
+    g("lzop (lzo)", "lzop", "lzo", &[]),
+    g("PPMd (pmd)", "Ppmd", "pmd", &[]),
+    g("compress.exe (SZDD)", "MsLZ", "ex_", &[]),
+    g("Text for mail (uue)", "UUencode", "uue", &[]),
+    g("Text for Usenet (yEnc)", "yEnc", "yenc", &[]),
+    g("Text (Base64)", "Base64", "b64", &[]),
     g("ISO disc image", "Iso", "iso", &[]),
     g("Xbox disc (iso)", "Xiso", "iso", &[]),
     g("PSP, PS2 (cso)", "Cso", "cso", &[]),
@@ -162,6 +181,22 @@ const KINDS: &[Kind] = &[
     g("PSP (dax)", "Dax", "dax", &[]),
     g("GameCube, Wii (gcz)", "Gcz", "gcz", &[]),
     g("Wii U (wux)", "Wux", "wux", &[]),
+    g("Compressed ISO (isz)", "Isz", "isz", &[]),
+    g("CD without error correction (ecm)", "Ecm", "ecm", &[]),
+    g("Hyper-V, Windows (vhdx)", "VHDX", "vhdx", &[]),
+    g("Virtual PC, Windows (vhd)", "VHD", "vhd", &[]),
+    g("Virtual PC, fixed size (vhd)", "VHD", "vhd", &[("kind", "fixed")]),
+    g("VirtualBox (vdi)", "VDI", "vdi", &[]),
+    g("VMware (vmdk)", "VMDK", "vmdk", &[]),
+    g("QEMU (qcow2)", "QCOW", "qcow2", &[]),
+    g("Parallels (hdd)", "Parallels", "hdd", &[]),
+    g("Apple (dmg)", "Dmg", "dmg", &[]),
+    g("Android (simg)", "Sparse", "simg", &[]),
+    g("FAT disk (img)", "FAT", "img", &[]),
+    g("SquashFS", "SquashFS", "squashfs", &[]),
+    g("SquashFS with Zstandard", "SquashFS", "squashfs", &[("kind", "zstd")]),
+    g("CramFS", "CramFS", "cramfs", &[]),
+    g("ROMFS", "ROMFS", "romfs", &[]),
     g("Skyrim Special Edition (bsa)", "Bsa", "bsa", &[("ver", "105")]),
     g("Skyrim, Fallout 3, New Vegas (bsa)", "Bsa", "bsa", &[("ver", "104")]),
     g("Oblivion (bsa)", "Bsa", "bsa", &[("ver", "103")]),
@@ -1476,6 +1511,9 @@ impl App {
                             if x.files.iter().any(|f| f.is_dir()) {
                                 ui.checkbox(&mut x.inner, "Only what is in the folder, without the folder itself");
                             }
+                            if ops::one_file(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
+                                ui.label("Several files are packed into a tar first.");
+                            }
                             ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
                             return;
                         }
@@ -1512,7 +1550,7 @@ impl App {
                         "The passwords differ"
                     } else if !x.volume.trim().is_empty() && size_of(&x.volume).map_or(true, |v| v < 1 << 16) {
                         "The volume size needs a number and a unit, at least 64k"
-                    } else if r7z_core::fmt::is_single(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
+                    } else if r7z_core::fmt::is_single(KINDS[x.kind].kind) && !ops::one_file(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
                         "This format holds one file only"
                     } else if x.path.trim().is_empty() {
                         "Give the archive a name"
