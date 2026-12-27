@@ -183,7 +183,9 @@ def make_d3():
     for t, n in zip(toc, nm): o.append(len(body)); body += t + n
     t = struct.pack("<70I", *[len(x) // 12 for x in toc]) + struct.pack("<70I", *o) + bytes(284) + body
     k = c.add("Base/CoreTOC.dat", t); sub = struct.pack("<II", 0xeaf1fe87, len(a1) // 20) + a1 + struct.pack("<I", len(a2) // 24) + a2 + struct.pack("<I", 1) + k[0] + b"CoreTOC.dat\0"
-    k = c.put(sub); r = struct.pack("<II", 0x8007d0c4, 1) + k[0] + b"Base\0"; k = c.put(r); c.done([("root", k[0].hex())])
+    # A second folder, for a language. CascLib takes a list below 33 bytes for a checksum.
+    l = c.add("enUS/Text/Help.txt", b"help me " * 500); l = struct.pack("<IIII", 0xeaf1fe87, 0, 0, 1) + l[0] + b"Text\\Help.txt\0"
+    k = c.put(sub); l = c.put(l); r = struct.pack("<II", 0x8007d0c4, 2) + k[0] + b"Base\0" + l[0] + b"enUS\0"; k = c.put(r); c.done([("root", k[0].hex())])
 
 # ---------------------------------------------------------------- SqPack
 crc = lambda s: zlib.crc32(s.encode()) ^ M
