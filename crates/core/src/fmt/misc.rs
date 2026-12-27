@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 // ------------------------------------------------------------------- xar
 
 pub struct Xar {
+    signed: bool,
     items: Vec<Entry>,
     data: Vec<Option<(Source, String, Option<(String, String)>)>>,
     main: Option<usize>,
@@ -93,7 +94,7 @@ pub fn open_xar(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let heap = hs + zl;
     let x = xml(&String::from_utf8_lossy(&t));
     let toc = x.get("xar").and_then(|x| x.get("toc")).ok_or(Error::Data("xar table of contents".into()))?;
-    let mut a = Xar { items: vec![], data: vec![], main: None };
+    let mut a = Xar { items: vec![], data: vec![], main: None, signed: toc.get("signature").is_some() || toc.get("x-signature").is_some() };
     let mut ids: HashMap<String, (String, usize)> = HashMap::new();
     fn walk(n: &Node, pre: &str, a: &mut Xar, src: &Source, heap: u64, ids: &mut HashMap<String, (String, usize)>) {
         for f in n.kids.iter().filter(|k| k.tag == "file") {
@@ -171,6 +172,9 @@ impl Archive for Xar {
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
+    }
+    fn info(&self) -> Vec<(String, String)> {
+        if self.signed { vec![("Signed".into(), "+".into())] } else { vec![] }
     }
     fn inner(&self) -> Option<usize> {
         self.main

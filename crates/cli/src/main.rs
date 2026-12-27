@@ -431,7 +431,7 @@ fn delete(a: &Args) -> Result<i32> {
     }
     kind = fmt::open_path(&path, &open_opts(a), None)?.kind().into();
     let mut pats: Vec<Pattern> = a.files.iter().map(|f| a.pattern(f)).collect();
-    if fmt::is_game(&kind) {
+    if fmt::is_game(&kind) && !fmt::is_cased(&kind) {
         pats.iter_mut().for_each(|p| p.nocase = true);
     }
     if pats.is_empty() {
@@ -465,7 +465,7 @@ fn rename(a: &Args) -> Result<i32> {
     kind = fmt::open_path(&path, &open_opts(a), None)?.kind().into();
     let pairs: Vec<(String, String)> = a.files.chunks(2).map(|c| (c[0].trim_end_matches('/').to_string(), c[1].trim_end_matches('/').to_string())).collect();
     let o = write_opts(a, &kind)?;
-    let game = fmt::is_game(&kind);
+    let game = fmt::is_game(&kind) && !fmt::is_cased(&kind);
     let mut p = CliProgress { bar: Bar::new(a), total: 0, done: 0, warns: vec![], files: 0, strict: false };
     let t = target(a, path, kind, o)?;
     outln!("\nUpdating archive: {}\n", t.path.display());

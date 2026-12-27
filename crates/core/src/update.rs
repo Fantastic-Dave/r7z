@@ -96,6 +96,7 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
     let mut sum = Summary::default();
     // Games find files whatever the case, and often need their old order.
     let game = fmt::is_game(&t.kind);
+    let nocase = game && !fmt::is_cased(&t.kind);
     let exists = t.path.exists();
     let old: Option<Box<dyn Archive>> = if exists {
         if !t.volumes.is_empty() {
@@ -107,6 +108,9 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
         }
         if a.kind() != t.kind {
             return msg(format!("The archive is {}, not {}", a.kind(), t.kind));
+        }
+        if let Some(c) = a.info().iter().find(|p| p.0 == "Container") {
+            return msg(format!("These files are inside an image of the type {}. Extract the image first, change that, and pack it again", c.1));
         }
         if !a.warnings().is_empty() {
             return msg(format!("The archive is damaged and cannot be updated: {}", a.warnings().join("; ")));
@@ -127,7 +131,7 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
         Edit::Merge(scan, ac, sel) => {
             let mut idx: HashMap<String, usize> = HashMap::new();
             for (i, e) in olds.iter().enumerate() {
-                idx.insert(key(&e.path, game), i);
+                idx.insert(key(&e.path, nocase), i);
             }
             let mut done = vec![false; olds.len()];
             let mut fresh = Vec::new();
@@ -135,10 +139,10 @@ pub fn run(t: &Target, edit: Edit, prog: &mut dyn Progress) -> Result<Summary> {
             let mut seen: HashMap<String, ()> = HashMap::new();
             for mut n in scan.items {
                 let mut place = None;
-                if seen.insert(key(&n.e.path, game), ()).is_some() {
+                if seen.insert(key(&n.e.path, nocase), ()).is_some() {
                     continue;
                 }
-                let act = match idx.get(&key(&n.e.path, game)) {
+                let act = match idx.get(&key(&n.e.path, nocase)) {
                     None => ac.r,
                     Some(&i) => {
                         done[i] = true;

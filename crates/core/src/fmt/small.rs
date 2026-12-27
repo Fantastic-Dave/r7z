@@ -44,6 +44,7 @@ pub fn open_ar(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             continue;
         }
         if raw == "/" || raw == "/SYM64/" || raw.starts_with("__.SYMDEF") {
+            a.head = b"index".to_vec();
             p = next;
             continue;
         }
@@ -52,6 +53,7 @@ pub fn open_ar(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             at += n;
             size = size.checked_sub(n).ok_or(Error::Data("ar header".into()))?;
             if name.starts_with("__.SYMDEF") {
+                a.head = b"index".to_vec();
                 p = next;
                 continue;
             }
@@ -73,6 +75,9 @@ pub fn open_ar(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let mut e = Entry::file(name, size);
         e.mtime = dec(&h[16..28], 10).filter(|t| *t > 0).map(|t| from_unix(t as i64, 0));
         e.mode = dec(&h[40..48], 8).filter(|m| *m > 0).map(|m| m as u32);
+        let id = |r: std::ops::Range<usize>| dec(&h[r], 10).unwrap_or(0) as u32;
+        let x = [id(28..34), id(34..40), 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        a.raw.insert(a.items.len(), Raw { src: section(&src, at, size), size, code: 0, x });
         a.add(e, if thin { None } else { Some(section(&src, at, size)) });
         p = next;
     }
@@ -165,6 +170,18 @@ pub fn open_cpio(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         let s = section(&src, d, size);
         let dir = e.is_dir;
+        // Owner, group and device, for a new version of the archive
+        let own: [u32; 5] = if al == 4 {
+            let f = |i: usize| dec(&h[6 + i * 8..14 + i * 8], 16).unwrap_or(0) as u32;
+            [f(2), f(3), f(9), f(10), 0]
+        } else if al == 1 {
+            let f = |a: usize| dec(&h[a..a + 6], 8).unwrap_or(0) as u32;
+            [f(24), f(30), f(42) >> 8, f(42) & 255, 0]
+        } else {
+            let g = |o: usize| if be16(&h, 0) == 0o070707 { be16(&h, o) } else { le16(&h, o) } as u32;
+            [g(8), g(10), g(14) >> 8, g(14) & 255, 0]
+        };
+        a.raw.insert(a.items.len(), Raw { src: s.clone(), size, code: 0, x: own.iter().flat_map(|v| v.to_le_bytes()).collect() });
         a.add(e, if dir { None } else { Some(s) });
     }
     a.props.push(("SubType".into(), kind.into()));
@@ -286,7 +303,7 @@ impl Archive for Packed {
         })
     }
 }
-fn crc16(mut c: u16, b: &[u8]) -> u16 {
+pub(crate) fn crc16(mut c: u16, b: &[u8]) -> u16 {
     static T: std::sync::OnceLock<[u16; 256]> = std::sync::OnceLock::new();
     let t = T.get_or_init(|| {
         std::array::from_fn(|i| {

@@ -541,7 +541,7 @@ fn best_path(b: &[u8], st: usize, en: usize, ms: &[(u32, u32)], idx: &[u32], c: 
 }
 
 /// One chunk with `hist` bytes of preceding data; ends byte aligned.
-fn encode_chunk(b: &[u8], hist: usize, p: DeflateProps, last: bool) -> Vec<u8> {
+pub(crate) fn encode_chunk(b: &[u8], hist: usize, p: DeflateProps, last: bool) -> Vec<u8> {
     let wsize = if p.d64 { 1 << 16 } else { 1 << 15 };
     let maxl = 258;
     let mut ch = Chains::new(wsize);

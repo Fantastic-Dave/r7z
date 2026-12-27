@@ -41,6 +41,17 @@ struct Head {
     next: Option<String>,
 }
 impl Cab {
+    /// Number of cabinets in the set.
+    pub(crate) fn parts(&self) -> usize {
+        self.vols
+    }
+    /// Where an item's data is: the folder and the place in it.
+    pub(crate) fn place(&self, i: usize) -> (usize, u64) {
+        self.at[i]
+    }
+    pub(crate) fn whole(&self, f: usize) -> Result<Rd> {
+        Ok(Box::new(self.folder(f)?))
+    }
     pub fn open(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let mut c = Cab { items: vec![], at: vec![], folders: vec![], warn: vec![], phys: 0, vols: 1 };
         // Rewind to the first cabinet of the set, then walk forward.

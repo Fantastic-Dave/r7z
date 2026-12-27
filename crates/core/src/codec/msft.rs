@@ -54,6 +54,17 @@ impl<'a> Words<'a> {
     }
 }
 
+/// `copy_match` writes a little past short matches. These windows have no
+/// room to spare: that would hit the oldest bytes, which are still in reach.
+fn ring_copy(w: &mut [u8], pos: &mut usize, d: usize, l: usize) {
+    if l <= 16 && d >= l && d <= *pos {
+        w.copy_within(*pos - d..*pos - d + l, *pos);
+        *pos += l;
+    } else {
+        copy_match(w, pos, d, l);
+    }
+}
+
 pub struct Lzx {
     win: Vec<u8>,
     pos: usize,
@@ -280,7 +291,7 @@ impl Lzx {
                 if l > stop - self.pos || d == 0 || d > self.win.len() || d > self.pos && !self.full {
                     return data("LZX");
                 }
-                copy_match(&mut self.win, &mut self.pos, d, l);
+                ring_copy(&mut self.win, &mut self.pos, d, l);
             }
             if w.over() {
                 return data("LZX");
@@ -470,7 +481,7 @@ impl Quantum {
             if len > end - self.pos || d > self.win.len() || d > self.pos && !self.full {
                 return data("Quantum");
             }
-            copy_match(&mut self.win, &mut self.pos, d, len);
+            ring_copy(&mut self.win, &mut self.pos, d, len);
         }
         Ok(self.win[start..end].to_vec())
     }

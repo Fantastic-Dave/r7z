@@ -106,7 +106,20 @@ impl<T: Read + Seek> ZooArchive<T> {
             return Ok(None);
         }
         self.reader.read_exact(&mut header_bytes[DIRENT_NEXT_END..])?;
-        let entry = DirectoryEntry::load_from(&header_bytes)?;
+        let mut entry = DirectoryEntry::load_from(&header_bytes)?;
+        // Entries of type 2 go on with the long name and the folder.
+        let more = u16::from_le_bytes([header_bytes[51], header_bytes[52]]) as usize;
+        if header_bytes[4] == 2 && more >= 2 {
+            let (name, dir) = (header_bytes[56] as usize, header_bytes[57] as usize);
+            let mut b = vec![header_bytes[58]];
+            b.resize((name + dir).max(1), 0);
+            self.reader.read_exact(&mut b[1..])?;
+            let text = |b: &[u8]| String::from_utf8_lossy(b.split(|c| *c == 0).next().unwrap_or(b"")).to_string();
+            if name + dir > 0 && name + dir + 2 <= more {
+                entry.lfname = text(&b[..name]);
+                entry.dirname = text(&b[name..name + dir]);
+            }
+        }
 
         Ok(Some(entry))
     }

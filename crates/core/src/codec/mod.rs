@@ -5,6 +5,7 @@ pub mod deflate;
 pub mod filters;
 pub mod freearc;
 pub mod legacy;
+pub mod lzpack;
 pub mod lzma2_mt;
 pub mod lzma_dec;
 pub mod lzma_enc;

@@ -28,3 +28,17 @@ impl Drop for TempDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// A temporary file that goes when this does.
+pub struct Spill {
+    pub f: std::fs::File,
+    // Dropped second: Windows does not remove open files.
+    _dir: TempDir,
+}
+impl Spill {
+    pub fn new() -> Result<Spill> {
+        let d = TempDir::new()?;
+        let f = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(d.0.join("spill"))?;
+        Ok(Spill { f, _dir: d })
+    }
+}

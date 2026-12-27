@@ -8,8 +8,9 @@ use crate::error::*;
 use crate::fmt::games::Mixed;
 use crate::io::*;
 use crate::util::*;
-use std::io::{Read, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 
+mod arch;
 mod bethesda;
 mod big;
 mod cnc;
@@ -20,13 +21,15 @@ mod rage;
 mod simple;
 pub(crate) use bethesda::dds;
 
-pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux", "Mix", "Big", "Meg"];
+pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux", "Mix", "Big", "Meg", "Cab", "Lzh", "Arj", "Zoo", "Ar", "Cpio", "Xar", "Asar", "Mar", "Alz", "Egg", "UUencode", "yEnc", "Z", "lzop", "MsLZ", "Ppmd", "SWFc", "Base64"];
+/// Not from games: `A` and `a` are two files there.
+pub const CASED: &[&str] = &["Lzh", "Arj", "Zoo", "Ar", "Cpio", "Xar", "Asar", "Mar", "Alz", "Egg", "UUencode", "yEnc"];
 /// Those that hold one file, as gzip does.
-pub const SINGLE: &[&str] = &["Yaz0", "Dcx", "Cso", "Dax", "Gcz", "Wux"];
+pub const SINGLE: &[&str] = &["Yaz0", "Dcx", "Cso", "Dax", "Gcz", "Wux", "Z", "lzop", "MsLZ", "Ppmd", "SWFc", "Base64"];
 
 pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &WriteOpts, w: &mut dyn WriteSeek, p: &mut dyn Progress) -> Result<()> {
     let start = w.stream_position()?;
-    let mut out = Out { w, start, at: 0, p, old, o, dirs: vec![] };
+    let mut out = Out { w, start, kind, at: 0, p, old, o, dirs: vec![], folders: vec![] };
     let v = out.gather(items);
     match kind {
         "Pak" => simple::pak(&mut out, v),
@@ -47,6 +50,7 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "Ba2" => bethesda::ba2(&mut out, v),
         "Iso" | "Cso" | "Dax" | "Gcz" | "Wux" => image::create(kind, &mut out, v),
         "Sarc" | "Narc" | "U8" | "Yaz0" | "Cpk" | "Xp3" | "Dbpf" | "TotalWar" | "Riot" | "FromSoft" | "Dcx" | "Minecraft" | "Psarc" | "Pbp" | "Nsp" | "Xiso" => more::create(kind, &mut out, v),
+        "Cab" | "Lzh" | "Arj" | "Zoo" | "Ar" | "Cpio" | "Xar" | "Asar" | "Mar" | "Alz" | "Egg" | "UUencode" | "yEnc" | "Z" | "lzop" | "MsLZ" | "Ppmd" | "SWFc" | "Base64" => arch::create(kind, &mut out, v),
         _ => big::create(kind, &mut out, v),
     }
 }
@@ -65,6 +69,7 @@ pub(crate) struct File {
 pub(crate) struct Out<'a> {
     w: &'a mut dyn WriteSeek,
     start: u64,
+    pub kind: &'a str,
     /// Place in the archive.
     pub at: u64,
     pub p: &'a mut dyn Progress,
@@ -72,13 +77,19 @@ pub(crate) struct Out<'a> {
     pub o: &'a WriteOpts,
     /// Folders, for the few formats that note them.
     pub dirs: Vec<(String, Option<FileTime>)>,
+    /// The same with all that is known of them.
+    pub folders: Vec<File>,
 }
 impl<'a> Out<'a> {
     fn gather(&mut self, items: Vec<NewItem>) -> Vec<File> {
         let mut v = vec![];
         for i in items {
             if i.e.is_dir && !i.e.anti {
-                self.dirs.push((i.e.path.replace('\\', "/"), i.e.mtime));
+                let path = i.e.path.replace('\\', "/");
+                self.dirs.push((path.clone(), i.e.mtime));
+                let like = if let ItemSrc::Old(k) = i.src { Some(k) } else { i.was };
+                let like = like.or_else(|| self.old?.entries().iter().position(|e| e.is_dir && e.path == path));
+                self.folders.push(File { path, e: i.e.clone(), src: ItemSrc::None, kept: None, like, same: true });
             }
             if i.e.is_dir || i.e.anti {
                 continue;
@@ -159,6 +170,77 @@ impl<'a> Out<'a> {
         let mut r = open_src(&f.src, self.old)?;
         self.pour(&mut r, see)
     }
+    /// Compresses a file as it is read. If that does not make it smaller, it
+    /// is stored after all. Gives its size, the size it takes, and whether it
+    /// is compressed; `see` looks at the contents once.
+    pub fn squeeze(&mut self, f: &File, try_it: bool, see: &mut dyn FnMut(&[u8]), pack: &mut dyn FnMut(&mut dyn Read, &mut dyn std::io::Write) -> Result<()>) -> Result<(u64, u64, bool)> {
+        if !try_it {
+            let n = self.store(f, &mut |b| see(b))?;
+            return Ok((n, n, false));
+        }
+        struct Look<'a, 'b> {
+            r: Rd,
+            see: &'a mut dyn FnMut(&[u8]),
+            p: &'b mut dyn Progress,
+            n: u64,
+        }
+        impl Read for Look<'_, '_> {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                let k = self.r.read(b)?;
+                (self.see)(&b[..k]);
+                self.n += k as u64;
+                self.p.advance(k as u64)?;
+                Ok(k)
+            }
+        }
+        struct Tally<'a>(&'a mut dyn WriteSeek, u64);
+        impl std::io::Write for Tally<'_> {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                let n = self.0.write(b)?;
+                self.1 += n as u64;
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.0.flush()
+            }
+        }
+        self.p.start(&f.path);
+        let r = open_src(&f.src, self.old)?;
+        let mut r = Look { r, see, p: &mut *self.p, n: 0 };
+        let mut w = Tally(&mut *self.w, 0);
+        pack(&mut r, &mut w)?;
+        let (n, z) = (r.n, w.1);
+        // Formats of one file have no other way.
+        if z < n || SINGLE.contains(&self.kind) {
+            self.at += z;
+            return Ok((n, z, true));
+        }
+        self.w.seek(SeekFrom::Start(self.start + self.at))?;
+        let mut r = open_src(&f.src, self.old)?;
+        let from = self.at;
+        let mut b = vec![0; 1 << 18];
+        loop {
+            let k = read_full(&mut r, &mut b)?;
+            if k == 0 {
+                break;
+            }
+            self.put(&b[..k])?;
+        }
+        if self.at - from != n {
+            return msg(format!("{}: the file changed while it was read", f.path));
+        }
+        Ok((n, n, false))
+    }
+    /// A second output in a temporary file, for what is known too late.
+    pub fn spool(&mut self) -> Result<Spool<'_, 'a>> {
+        Ok(Spool { t: crate::tmp::Spill::new()?, at: 0, o: self })
+    }
+    /// Puts a finished spool at the end.
+    pub fn append(&mut self, mut t: crate::tmp::Spill) -> Result<()> {
+        t.f.seek(SeekFrom::Start(0))?;
+        self.at += std::io::copy(&mut t.f, &mut self.w)?;
+        Ok(())
+    }
     /// A file's contents in memory.
     pub fn load(&mut self, f: &File) -> Result<Vec<u8>> {
         self.p.start(&f.path);
@@ -181,6 +263,47 @@ impl<'a> Out<'a> {
             None => old.unwrap_or(new),
         };
         if allowed.contains(&v) { Ok(v) } else { msg(format!("version {v} cannot be written; possible are {}", allowed.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "))) }
+    }
+}
+pub(crate) struct Spool<'b, 'a> {
+    t: crate::tmp::Spill,
+    pub at: u64,
+    o: &'b mut Out<'a>,
+}
+impl Spool<'_, '_> {
+    pub fn put(&mut self, b: &[u8]) -> Result<()> {
+        self.t.f.write_all(b)?;
+        self.at += b.len() as u64;
+        Ok(())
+    }
+    pub fn patch(&mut self, at: u64, b: &[u8]) -> Result<()> {
+        self.t.f.seek(SeekFrom::Start(at))?;
+        self.t.f.write_all(b)?;
+        self.t.f.seek(SeekFrom::Start(self.at))?;
+        Ok(())
+    }
+    pub fn squeeze(&mut self, f: &File, try_it: bool, see: &mut dyn FnMut(&[u8]), pack: &mut dyn FnMut(&mut dyn Read, &mut dyn std::io::Write) -> Result<()>) -> Result<(u64, u64, bool)> {
+        let mut out = Out { w: &mut self.t.f, start: 0, at: self.at, p: &mut *self.o.p, old: self.o.old, o: self.o.o, dirs: vec![], folders: vec![], kind: self.o.kind };
+        let r = out.squeeze(f, try_it, see, pack)?;
+        self.at = out.at;
+        Ok(r)
+    }
+    pub fn reread(&mut self, at: u64, n: u64, see: &mut dyn FnMut(&[u8])) -> Result<()> {
+        self.t.f.seek(SeekFrom::Start(at))?;
+        let mut left = n;
+        let mut b = vec![0; 1 << 18];
+        while left > 0 {
+            let k = (b.len() as u64).min(left) as usize;
+            self.t.f.read_exact(&mut b[..k])?;
+            see(&b[..k]);
+            left -= k as u64;
+        }
+        self.t.f.seek(SeekFrom::Start(self.at))?;
+        Ok(())
+    }
+    pub fn close(self) -> Result<crate::tmp::Spill> {
+        self.t.f.set_len(self.at)?;
+        Ok(self.t)
     }
 }
 /// A size or place that has to fit in 32 bits.
