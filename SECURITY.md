@@ -34,6 +34,8 @@ All parsers and decoders of r7z itself are safe Rust. `unsafe` appears in eight 
 | GTA VI tables sharing one list of pieces | Gigabytes for a small archive | Lists together cannot outgrow the table |
 | Unreal pak names sharing one long record, or invented sizes | The same | A budget for the whole index; sizes are checked against the file |
 | Oodle data with an invented size | Up to 4 GB reserved for a few KB | Room is made only as far as the data goes on |
+| Hundreds of thousands of files that share one name (games, Inno Setup, InstallShield) | Minutes of work from a small file | Numbering goes on from the last one |
+| FreeArc matches gigabytes long (Tornado, REP) | 3 GB from a 300 KB file | Handed on in pieces of 1 MB |
 | Cue sheets and the like naming any neighbour | Its contents shown as a track | Only names of disc images are followed |
 
 Already in place: names are stripped of roots, drives, `..`, stream names and reserved device names; links are created after all files; nothing is ever written through a link; existing files are unlinked rather than overwritten; new files are created exclusively; the file manager asks before running programs from an archive and passes the "downloaded from the internet" mark on.

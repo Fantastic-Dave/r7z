@@ -146,33 +146,47 @@ fn lzp_block(d: &[u8], block: usize, min: u32, log: u32, barrier: u32, least: u3
 /// Repetitions at long distances. The first number is the window.
 pub fn rep(mut r: ByteIn) -> Rd {
     let mut w: Option<Window> = None;
+    // The chunk at hand, the next of its matches, place and length so far.
+    let (mut d, mut i, mut p, mut made) = (vec![], 0, 0, 0);
+    let mut left = (0, 0);
     Pull::new(move |o| {
         let e = || dat("REP");
         if w.is_none() {
             w = Some(Window::new(word(&mut r)? as usize)?);
         }
         let w = w.as_mut().unwrap();
-        let z = word(&mut r)?;
-        if z == 0 {
-            return Ok(false);
-        }
-        let d = take(&mut r, z as usize)?;
-        let n = d.get(..4).map(|b| at4(b, 0)).ok_or_else(e)? as usize;
-        let head = n.checked_mul(12).map(|x| x + 8).filter(|x| *x <= d.len()).ok_or_else(e)?;
-        let num = |a: usize, i: usize| at4(&d, 4 + (a * n + i) * 4) as usize;
-        let mut p = head;
-        for i in 0..=n {
+        while o.len() < 1 << 16 {
+            if w.piece(&mut left, o)? {
+                continue;
+            }
+            if d.is_empty() {
+                let z = word(&mut r)?;
+                if z == 0 {
+                    return Ok(false);
+                }
+                d = take(&mut r, z as usize)?;
+                (i, p, made) = (0, 0, 0);
+            }
+            let n = d.get(..4).map(|b| at4(b, 0)).ok_or_else(e)? as usize;
+            let head = n.checked_mul(12).map(|x| x + 8).filter(|x| *x <= d.len()).ok_or_else(e)?;
+            let num = |a: usize, i: usize| at4(&d, 4 + (a * n + i) * 4) as usize;
+            p = p.max(head);
             let l = num(2, i);
             let lit = d.get(p..p.checked_add(l).ok_or_else(e)?).ok_or_else(e)?;
             p += l;
             w.put(lit, o);
+            made += l;
+            if i == n {
+                d = vec![];
+                continue;
+            }
+            left = (num(1, i), num(0, i));
+            made += left.1;
             // A chunk is never longer than the window.
-            if o.len() > w.size.max(1 << 23) * 2 {
+            if made > w.size.max(1 << 23) * 2 {
                 return Err(e());
             }
-            if i < n {
-                w.copy(num(1, i), num(0, i), o)?;
-            }
+            i += 1;
         }
         Ok(true)
     })
@@ -218,6 +232,19 @@ impl Window {
                 self.at = 0;
             }
         }
+    }
+    /// Some of a match `(distance, length)`: a damaged one can be gigabytes long.
+    /// False if nothing was left of it.
+    fn piece(&mut self, left: &mut (usize, usize), o: &mut Vec<u8>) -> Result<bool> {
+        let k = left.1.min(1 << 20);
+        if k > 0 {
+            if left.1 > self.size.max(1 << 20) * 2 {
+                return Err(dat("length"));
+            }
+            self.copy(left.0, k, o)?;
+            left.1 -= k;
+        }
+        Ok(k > 0)
     }
     fn copy(&mut self, dist: usize, mut n: usize, o: &mut Vec<u8>) -> Result<()> {
         if dist == 0 || dist > self.b.len() {
@@ -819,12 +846,16 @@ pub fn tornado(mut r: ByteIn) -> Result<Rd> {
     };
     let t = Tables { v: Default::default(), last: [0; 256], pos: 0, carry: 0 };
     let mut t = Tor { c, min, w: Window::new(size)?, prev: [0; 4], t, total: 0, lb: bases(&LBITS), lb2: bases(&LBITS2), db: bases(&DBITS) };
+    let mut left = (0, 0);
     Ok(Pull::new(move |o| {
         let mut more = true;
         while o.len() < 1 << 16 {
+            if t.w.piece(&mut left, o)? {
+                continue;
+            }
             match t.op()? {
                 Op::Lit(c) => t.w.push(c, o),
-                Op::Copy(l, d) => t.w.copy(d as usize, l as usize, o)?,
+                Op::Copy(l, d) => left = (d as usize, l as usize),
                 Op::Table(n, rows) => {
                     if n == 0 || n > 255 {
                         return Err(dat("Tornado table"));
