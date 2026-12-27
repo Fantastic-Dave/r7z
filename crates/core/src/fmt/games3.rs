@@ -147,6 +147,7 @@ pub fn open_nds(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     }
     let w = |o| le32(&h, o) as u64;
     let mut f = Files::new("Nds");
+    f.whole(&s);
     f.add("header.bin", 0x200, section(&s, 0, 0x200));
     for (n, o, l) in [("arm9.bin", 0x20, 0x2c), ("arm7.bin", 0x30, 0x3c), ("arm9ovt.bin", 0x50, 0x54), ("arm7ovt.bin", 0x58, 0x5c)] {
         if w(l) > 0 {
@@ -161,6 +162,7 @@ pub fn open_nds(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let (a, b) = (le32(e, 0) as u64, le32(e, 4) as u64);
         let l = b.checked_sub(a).ok_or_else(|| dat("cartridge file"))?;
         f.add(&names.get(&(i as u16)).map_or(format!("overlay/{i:04}.bin"), |n| format!("data/{n}")), l, part(&s, a, l));
+        f.slot(w(0x48) + i as u64 * 8, w(0x48) + i as u64 * 8 + 4, 2, 1);
     }
     f.a.props.push(("Title".into(), text(cstr(&h[..12]))));
     f.a.done()
@@ -219,6 +221,7 @@ pub fn open_rarc(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let (nodes, ents) = (table(&s, no, nn, 16)?, table(&s, eo, en, 20)?);
     let names = s.get(so, sl as usize)?;
     let mut f = Files::new("Rarc");
+    f.whole(&s);
     let mut todo = vec![(0usize, String::new())];
     let mut seen = vec![false; nn as usize];
     while let Some((i, at)) = todo.pop() {
@@ -236,6 +239,8 @@ pub fn open_rarc(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             } else {
                 let l = be32(e, 12) as u64;
                 f.add(&format!("{at}{nm}"), l, part(&s, data + be32(e, 8) as u64, l));
+                let p = eo + (be32(n, 12) as u64 + k as u64) * 20;
+                f.slot(p + 8, p + 12, 0, 1);
             }
         }
     }
@@ -1639,6 +1644,7 @@ pub fn open_bnk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let mut p = 0;
     let (mut idx, mut data) = (None, None);
     let mut f = Files::new("Bnk");
+    f.whole(&s);
     while p + 8 <= s.len() {
         let h = s.get(p, 8)?;
         let l = le32(&h, 4) as u64;
@@ -1681,19 +1687,25 @@ pub fn open_akpk(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
     }
     p += lens[0];
     let mut f = Files::new("Akpk");
+    f.whole(&s);
+    let mut here = if ext { 0x1c } else { 0x18 } + lens[0] as u64;
     for (k, dir) in ["banks", "sounds", "external"].iter().enumerate() {
         let b = get(p, lens[k + 1])?;
         p += lens[k + 1];
+        let from = here;
+        here += lens[k + 1] as u64;
         if b.len() < 4 {
             continue;
         }
         let each = if k == 2 { 24 } else { 20 };
-        for e in b[4..].chunks_exact(each).take(w(b, 0) as usize) {
+        for (i, e) in b[4..].chunks_exact(each).take(w(b, 0) as usize).enumerate() {
             let (id, e) = if k == 2 { (if big { be64(e, 0) } else { le64(e, 0) }, &e[4..]) } else { (w(e, 0) as u64, e) };
             let (block, l, at, lg) = (w(e, 4) as u64, w(e, 8) as u64, w(e, 12) as u64, w(e, 16));
             let at = at.saturating_mul(block.max(1));
             let l_ = lang.get(&lg).filter(|_| lg != 0).map_or(String::new(), |l| format!("{l}/"));
             f.add(&format!("{dir}/{l_}{id}.{}", if k == 0 { "bnk" } else { "wem" }), l, part(&s, at, l));
+            let q = from + 4 + i as u64 * each as u64 + if k == 2 { 4 } else { 0 };
+            f.slot(q + 12, q + 8, !big as u8, block.max(1));
         }
     }
     f.a.done()

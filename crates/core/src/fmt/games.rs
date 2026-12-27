@@ -27,6 +27,20 @@ impl Files {
         self.a.items.last_mut().unwrap()
     }
     /// How the last item is stored, for writing the archive anew.
+    /// Where the archive notes place and size of the item added last. `kind`:
+    /// 0 place and size big-endian, 1 the same little-endian, 2 start and end.
+    /// Places are counted in `unit`.
+    pub fn slot(&mut self, at: u64, len: u64, kind: u8, unit: u64) {
+        let src = self.a.data.last().cloned().flatten().unwrap_or_else(|| std::sync::Arc::new(vec![]));
+        let mut x = len.to_le_bytes().to_vec();
+        x.extend(unit.to_le_bytes());
+        x.push(kind);
+        self.raw(src, at, &x);
+    }
+    /// The archive itself, for formats whose files are replaced in it.
+    pub fn whole(&mut self, s: &Source) {
+        self.a.raw.insert(usize::MAX, Raw { src: s.clone(), size: s.len(), code: 0, x: vec![] });
+    }
     pub fn raw(&mut self, src: Source, code: u64, x: &[u8]) {
         let i = self.a.items.len() - 1;
         let size = self.a.items[i].size.unwrap_or(0);

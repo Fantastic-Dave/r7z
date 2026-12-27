@@ -57,10 +57,16 @@ fn gc_files(s: &Source, f: &mut Files, at: &str, shift: u32, limit: u64) -> Resu
     let t = s.get(fst, len as usize)?;
     let mut g = Files::new("");
     gc_tree(&t, &mut g, &|a, l| part(s, a, l), shift)?;
-    for (e, d) in g.a.items.into_iter().zip(g.a.data) {
+    for (i, (e, d)) in g.a.items.into_iter().zip(g.a.data).enumerate() {
         match d {
             Some(d) => {
                 f.add(&format!("{at}files/{}", e.path), d.len(), d);
+                // Records are in the same order; the first is the top.
+                let r = t.get(12 * (i + 1)..12 * (i + 2)).filter(|r| r[0] == 0 && be32(r, 8) as u64 == e.size.unwrap_or(0));
+                if r.is_none() {
+                    continue;
+                }
+                f.slot(fst + 12 * (i as u64 + 1) + 4, fst + 12 * (i as u64 + 1) + 8, 0, 1);
             }
             None => f.a.add(Entry::dir(format!("{at}files/{}", e.path)), None),
         }
@@ -118,6 +124,7 @@ pub fn open_gc(s: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         return Err(Error::NotArchive);
     }
     let mut f = Files::new("GameCube");
+    f.whole(&s);
     f.a.props.push(("Title".into(), text(cstr(&h[0x20..0x60]))));
     f.a.props.push(("Game".into(), text(&h[..6])));
     if be32(&h, 0x18) != 0x5d1c9ea3 {

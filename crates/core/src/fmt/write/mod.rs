@@ -17,13 +17,14 @@ mod cnc;
 mod disks;
 mod fsys;
 mod gm;
+mod mend;
 mod image;
 pub(crate) mod more;
 mod rage;
 mod simple;
 pub(crate) use bethesda::dds;
 
-pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux", "Mix", "Big", "Meg", "Cab", "Lzh", "Arj", "Zoo", "Ar", "Cpio", "Xar", "Asar", "Mar", "Alz", "Egg", "UUencode", "yEnc", "Z", "lzop", "MsLZ", "Ppmd", "SWFc", "Base64", "VHD", "VHDX", "VDI", "VMDK", "QCOW", "Sparse", "Qed", "Parallels", "Dmg", "Isz", "Ecm", "DiskCopy", "SquashFS", "CramFS", "ROMFS", "FAT"];
+pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux", "Mix", "Big", "Meg", "Cab", "Lzh", "Arj", "Zoo", "Ar", "Cpio", "Xar", "Asar", "Mar", "Alz", "Egg", "UUencode", "yEnc", "Z", "lzop", "MsLZ", "Ppmd", "Nds", "Rarc", "Bnk", "Akpk", "GameCube", "SWFc", "Base64", "VHD", "VHDX", "VDI", "VMDK", "QCOW", "Sparse", "Qed", "Parallels", "Dmg", "Isz", "Ecm", "DiskCopy", "SquashFS", "CramFS", "ROMFS", "FAT"];
 /// Not from games: `A` and `a` are two files there.
 pub const CASED: &[&str] = &["Lzh", "Arj", "Zoo", "Ar", "Cpio", "Xar", "Asar", "Mar", "Alz", "Egg", "UUencode", "yEnc", "SquashFS", "CramFS", "ROMFS"];
 /// Those that hold one file, as gzip does.
@@ -55,6 +56,7 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "Cab" | "Lzh" | "Arj" | "Zoo" | "Ar" | "Cpio" | "Xar" | "Asar" | "Mar" | "Alz" | "Egg" | "UUencode" | "yEnc" | "Z" | "lzop" | "MsLZ" | "Ppmd" | "SWFc" | "Base64" => arch::create(kind, &mut out, v),
         "VHD" | "VHDX" | "VDI" | "VMDK" | "QCOW" | "Sparse" | "Qed" | "Parallels" | "Dmg" | "Isz" | "Ecm" | "DiskCopy" => disks::create(kind, &mut out, v),
         "SquashFS" | "CramFS" | "ROMFS" | "FAT" => fsys::create(kind, &mut out, v),
+        "Nds" | "Rarc" | "Bnk" | "Akpk" | "GameCube" => mend::create(kind, &mut out, v),
         _ => big::create(kind, &mut out, v),
     }
 }
