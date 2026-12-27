@@ -69,7 +69,7 @@ if not only or "Ecm" in only:
     cd = b"".join(sector(i, [1, 1, 2, 3, 0, 2, 2][i * 7 // 900]) for i in range(900)) + rb(100)
     a = make("Ecm", "ecm", "cd", cd, []); same("Ecm saves the error correction", os.path.getsize(a) < len(cd) - 500 * 250); make("Ecm", "ecm", "noise", rb(5000), []); make("Ecm", "ecm", "empty", b"", [])
 # File systems
-F = {"read me.txt": prose(70000), "empty.dat": b"", "one": b"x", "dir/noise.bin": rb(450001), "dir/sub/zeros": bytes(3000000), "dir/exact": rb(131072), "dir/sub/a rather long name that does not fit.text": prose(1300000), "b/ü.txt": b"umlaut", **{f"many/f{i:04}.txt": prose(i * 3) for i in range(900)}}
+F = {"big.exe": open(R, "rb").read(), "read me.txt": prose(70000), "empty.dat": b"", "one": b"x", "dir/noise.bin": rb(450001), "dir/sub/zeros": bytes(3000000), "dir/exact": rb(131072), "dir/sub/a rather long name that does not fit.text": prose(1300000), "b/ü.txt": b"umlaut", **{f"many/f{i:04}.txt": prose(i * 3) for i in range(900)}}
 def put(fs):
     d = T + "/fs"; shutil.rmtree(d, ignore_errors=True)
     for k, v in fs.items(): p = os.path.join(d, k); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(v)

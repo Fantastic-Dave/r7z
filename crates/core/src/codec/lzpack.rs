@@ -361,7 +361,8 @@ struct Parser {
 }
 impl Parser {
     fn part(&self) -> usize {
-        self.r.window.max(1 << 19) * 2
+        // Whole chunks, though the window may be a few bytes short of them.
+        self.r.window.max(1 << 19).next_multiple_of(1 << 15) * 2
     }
     fn run(&mut self, d: &[u8]) -> Vec<Vec<Vec<Tok>>> {
         let mut b = std::mem::take(&mut self.hist);
@@ -459,6 +460,7 @@ impl LzxEnc {
     /// Compresses the next piece into chunks. Only the last piece may have
     /// a size that is not a multiple of 32 KB.
     pub fn pack(&mut self, mut d: Vec<u8>) -> Vec<Vec<u8>> {
+        assert!(self.at % 32768 == 0, "only the last piece may be odd");
         if self.e8 {
             for (i, f) in d.chunks_mut(32768).enumerate() {
                 let at = self.at + i as u64 * 32768;

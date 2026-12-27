@@ -96,6 +96,17 @@ for n, (ext, fs, modes, readers) in Q.items():
         w = dict(fs); k = sorted(w)[0]; w[k] = prose(40000); w["new.txt"] = b"new"; d = put({k: w[k], "new.txt": b"new"})
         c, o = run("a", a, k, "new.txt", *m, cwd=d); c and print("  rc", c, o[-300:].decode(errors="replace")); check("changed", w)
         z = sorted(w)[1]; del w[z]; run("d", a, z, *m); w["renamed"] = w.pop("new.txt"); run("rn", a, "new.txt", "renamed", *m); check("deleted and renamed", w)
+# More than one window, portion and block of everything, with one thread and with more
+LARGE = {"big.exe": open(R, "rb").read(), "big.txt": prose(5000001), "noise": rb(3000003), "zz.txt": prose(70001)}
+for n, (ext, fs, modes, readers) in Q.items():
+    if only and n not in only: continue
+    for m in modes if n != "cab" else [["-mkind=mszip"], []] + [["-mx1", f"-mkind=lzx:{b}"] for b in range(15, 22)]:
+        for th in "13":
+            a = f"{T}/{n}.{ext}"; os.path.exists(a) and os.remove(a); d = put(LARGE); c, o = run("a", a, *sorted(LARGE), *m, "-mmt" + th, cwd=d); c and print("  rc", c, o[-300:].decode(errors="replace"))
+            t = f"{n} {m} large, {th} threads ({os.path.getsize(a)})"; same(t, mine(a), LARGE)
+            for i, r in enumerate(readers if th == "3" else readers[:1]):
+                try: same(f"{t} by reader {i + 1}", r(a), LARGE)
+                except Exception as e: bad += 1; print("FAIL", t, "reader", i + 1, repr(e)[:200])
 def one(n, ext, name, data, m, read, inner=None):
     if only and n not in only: return
     a = f"{T}/o{ext}"; os.path.exists(a) and os.remove(a); d = put({name: data}); c, o = run("a", "-t" + n, a, name, *m, cwd=d); c and print("  rc", c, o[-300:].decode(errors="replace"))
@@ -105,7 +116,7 @@ def one(n, ext, name, data, m, read, inner=None):
         except Exception as e: globals().__setitem__("bad", bad + 1); print("FAIL", n, name, repr(e)[:200])
 def out(*c): return lambda a: subprocess.run([x.format(a=a) for x in c], capture_output=True, check=True).stdout
 big = prose(3000000)
-for nm, d in [("prose.txt", big), ("prog.exe", exe), ("noise.bin", rb(200000)), ("empty", b""), ("tiny", b"abc"), ("zeros", bytes(1000000))]:
+for nm, d in [("large.exe", LARGE["big.exe"] + LARGE["big.txt"]), ("prose.txt", big), ("prog.exe", exe), ("noise.bin", rb(200000)), ("empty", b""), ("tiny", b"abc"), ("zeros", bytes(1000000))]:
     if d: one("Z", ".Z", nm, d, [], out("uncompress", "-c", "{a}"))
     for l in "159": one("lzop", ".lzo", nm, d, ["-mx" + l], out("lzop", "-dc", "{a}"))
     if d: one("MsLZ", ".ex_", nm, d, [], out("7z", "e", "-so", "-tMslz", "{a}"))
