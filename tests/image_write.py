@@ -89,7 +89,7 @@ def ex(*c):
 S = {"SquashFS": ("squashfs", [[], ["-mkind=zstd"], ["-mx0"], ["-mx9"]], [ex("unsquashfs", "-q", "-n", "-d", "{d}", "{a}"), lambda a: ex("7z", "x", "-y", "-o{d}", a)(a) if open(a, "rb").read(22)[20] == 1 else ex("unsquashfs", "-n", "-d", "{d}", "{a}")(a)]),
      "CramFS": ("cramfs", [[]], [ex("fsck.cramfs", "--extract={d}", "{a}"), ex("7z", "x", "-y", "-o{d}", "{a}")]),
      "ROMFS": ("romfs", [[]], [lambda a: romfs(open(a, "rb").read())]),
-     "FAT": ("fat", [[], ["-msize=20m"], ["-msize=100m", "-mlabel=My disk"], ["-msize=900m"]], [ex("mcopy", "-s", "-n", "-Q", "-i", "{a}", "::*", "{d}"), ex("7z", "x", "-y", "-o{d}", "{a}")])}
+     "FAT": ("fat", [[], ["-msize=25m"], ["-msize=100m", "-mlabel=My disk"], ["-msize=900m"]], [ex("mcopy", "-s", "-n", "-Q", "-i", "{a}", "::*", "{d}"), ex("7z", "x", "-y", "-o{d}", "{a}")])}
 for t, (ext, modes, readers) in S.items():
     if only and t not in only: continue
     for m in modes:
