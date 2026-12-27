@@ -4,6 +4,7 @@ mod app;
 mod icons;
 mod jobs;
 mod look;
+mod news;
 mod ops;
 mod shell;
 mod sys;
@@ -42,12 +43,14 @@ fn main() -> eframe::Result {
             std::process::exit(r.is_err() as i32);
         }
         "" | "--open" => {}
+        // Started again by the installer.
+        "--updated" => files.clear(),
         v => match shell::collect(v, files) {
             Some(f) => files = f,
             None => return Ok(()),
         },
     }
-    let small = !matches!(&*verb, "" | "--open");
+    let small = !matches!(&*verb, "" | "--open" | "--updated");
     let size = if small { [590.0, match &*verb { "--add" => 600.0, "--hash" => 440.0, _ => 330.0 }] } else { app::window_size() };
     let icon = icons::app_icon(64);
     let o = eframe::NativeOptions {

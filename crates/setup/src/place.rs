@@ -96,6 +96,15 @@ fn plain(n: &str) -> bool {
 fn free(p: &Path) -> bool {
     !p.is_file() || std::fs::OpenOptions::new().write(true).open(p).is_ok()
 }
+/// Waits a while until none of the programs in the folder runs.
+pub fn idle(d: &Path) -> bool {
+    (0..100).any(|i| {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        listed(d).iter().all(|n| free(&d.join(n)))
+    })
+}
 pub fn install(w: &Wish, say: &mut dyn FnMut(u32)) -> Res<()> {
     let e = |x: &dyn std::fmt::Display| x.to_string();
     let d = &w.dir;

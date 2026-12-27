@@ -2694,7 +2694,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "r7z"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ctrlc",
  "r7z-core",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "r7z-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes 0.8.4",
  "anyhow",
@@ -2791,7 +2791,7 @@ dependencies = [
 
 [[package]]
 name = "r7z-setup"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "r7z-core",
  "windows",
@@ -2801,7 +2801,7 @@ dependencies = [
 
 [[package]]
 name = "r7z-sfx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "r7z-core",
  "rpassword",
@@ -2813,7 +2813,7 @@ version = "0.1.0"
 
 [[package]]
 name = "r7zfm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "open",

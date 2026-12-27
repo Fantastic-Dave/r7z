@@ -1569,6 +1569,7 @@ impl eframe::App for App {
         Panel::top("strip").exact_size(42.0).frame(bar(p.strip)).show_separator_line(false).show(ui, |ui| self.strip(ui));
         Panel::top("nav").exact_size(48.0).frame(bar(p.nav).inner_margin(Margin::symmetric(8, 0))).show_separator_line(false).show(ui, |ui| self.nav(ui));
         Panel::top("commands").exact_size(48.0).frame(bar(p.body).inner_margin(Margin::symmetric(8, 0))).show(ui, |ui| self.commands(ui));
+        self.news_bar(ui);
         Panel::bottom("foot").exact_size(28.0).frame(bar(p.body).inner_margin(Margin::symmetric(14, 0))).show_separator_line(false).show(ui, |ui| self.foot(ui));
         let wide = ui.available_width();
         if wide > 680.0 {

@@ -20,10 +20,13 @@ pub struct Prefs {
     pub level: usize,
     /// None for all processors.
     pub threads: usize,
+    /// Look for a newer version once a day, and when that was last done.
+    pub updates: bool,
+    pub asked: u64,
 }
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { start: 0, last: PathBuf::new(), zoom: 100, remember: true, own: true, over: 0, zone: true, show: false, kind: 0, level: 3, threads: 0 }
+        Prefs { start: 0, last: PathBuf::new(), zoom: 100, remember: true, own: true, over: 0, zone: true, show: false, kind: 0, level: 3, threads: 0, updates: true, asked: 0 }
     }
 }
 const OVER: [(Overwrite, &str); 5] = [(Overwrite::Ask, "Ask"), (Overwrite::Always, "Replace"), (Overwrite::Skip, "Skip"), (Overwrite::Rename, "Rename the new file"), (Overwrite::RenameOld, "Rename the old file")];
@@ -46,18 +49,20 @@ impl Prefs {
             "format" => self.kind = KINDS.iter().position(|k| k.label == v).unwrap_or(0),
             "level" => self.level = n(LEVELS.len()).unwrap_or(3),
             "threads" => self.threads = n(1025).unwrap_or(0),
+            "updates" => self.updates = v == "1",
+            "asked" => self.asked = v.parse().unwrap_or(0),
             _ => {}
         }
     }
     pub fn text(&self) -> String {
         format!(
-            "start={}\nlast={}\nzoom={}\nremember={}\nown={}\nover={}\nzone={}\nshow={}\nformat={}\nlevel={}\nthreads={}\n",
-            self.start, self.last.display(), self.zoom, self.remember as u8, self.own as u8, self.over, self.zone as u8, self.show as u8, KINDS[self.kind].label, self.level, self.threads
+            "start={}\nlast={}\nzoom={}\nremember={}\nown={}\nover={}\nzone={}\nshow={}\nformat={}\nlevel={}\nthreads={}\nupdates={}\nasked={}\n",
+            self.start, self.last.display(), self.zoom, self.remember as u8, self.own as u8, self.over, self.zone as u8, self.show as u8, KINDS[self.kind].label, self.level, self.threads, self.updates as u8, self.asked
         )
     }
 }
 
-const PAGES: [(Ic, &str); 5] = [(Ic::Settings, "General"), (Ic::Extract, "Extracting"), (Ic::Add, "Compressing"), (Ic::Document, "File types"), (Ic::Info, "About")];
+const PAGES: [(Ic, &str); 6] = [(Ic::Settings, "General"), (Ic::Extract, "Extracting"), (Ic::Add, "Compressing"), (Ic::Document, "File types"), (Ic::Download, "Updates"), (Ic::Info, "About")];
 pub struct Settings {
     page: usize,
     menu: bool,
@@ -72,7 +77,7 @@ impl Settings {
     }
 }
 /// A line of the settings: name, explanation, and something to set it with.
-fn card(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+pub fn card(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = of(ui);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
     ui.painter().rect(r, 5.0, if p.dark { Color32::from_gray(43) } else { Color32::from_gray(251) }, Stroke::new(1.0, p.line), StrokeKind::Inside);
@@ -87,7 +92,7 @@ fn card(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     }
 }
 /// A switch as in Windows 11.
-fn switch(ui: &mut Ui, name: &str, on: &mut bool) -> bool {
+pub fn switch(ui: &mut Ui, name: &str, on: &mut bool) -> bool {
     let p = of(ui);
     let (r, mut resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
     if resp.clicked() {
@@ -171,6 +176,7 @@ impl App {
                         1 => self.extracting(ui),
                         2 => self.compressing(ui),
                         3 => self.file_types(ui, &mut s),
+                        4 => self.updates(ui),
                         _ => {
                             ui.label(format!("r7z {}", env!("CARGO_PKG_VERSION")));
                             ui.label("A file archiver written in Rust, after 7-Zip by Igor Pavlov. Not made or endorsed by the 7-Zip project.");

@@ -3,7 +3,8 @@ use crate::icons::{self, Ic};
 use crate::look;
 use crate::jobs::*;
 use crate::ops::{self, group, human, AddOpts};
-use crate::{shell, sys};
+use crate::{news, shell, sys};
+mod news_ui;
 mod settings;
 mod view;
 use settings::{Prefs, Settings};
@@ -324,6 +325,7 @@ pub struct App {
     find: bool,
     look: view::Look,
     settings: Option<Settings>,
+    news: news_ui::News,
 }
 
 impl App {
@@ -365,9 +367,14 @@ impl App {
             find: false,
             look,
             settings: None,
+            news: Default::default(),
         };
         let first = files.first().and_then(|f| std::path::absolute(f).ok());
-        if matches!(verb, "" | "--open") {
+        if matches!(verb, "" | "--open" | "--updated") {
+            if verb == "--updated" {
+                a.status = format!("r7z was updated to {}", news::NOW);
+            }
+            a.news.start(ctx, &mut a.look.set);
             if let Some(f) = first {
                 if f.is_dir() {
                     a.dir = f;
@@ -1117,6 +1124,10 @@ impl App {
                         }
                     }
                     Outcome::Table(t, rows) => self.dlg = Some(Dlg::Text { title: t, rows }),
+                    Outcome::Update(p) => match news::install(&p) {
+                        Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                        Err(e) => self.dlg = Some(Dlg::Message { title: "The update did not start".into(), text: e.to_string() }),
+                    },
                     Outcome::Launch(p) => {
                         if let Err(e) = open::that_detached(&p) {
                             self.status = e.to_string();

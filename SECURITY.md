@@ -6,6 +6,10 @@ Scope: everything that touches the contents of an archive. The attacker supplies
 
 All parsers and decoders of r7z itself are safe Rust. `unsafe` appears in eight places of its code, none of which handles archive data beyond passing it to a system call: local time and memory size queries, file attributes and code page conversion on Windows, a cache prefetch, and one allocation of zeroed counters in the encoder. Some of the libraries it uses (zstd, brotli, hashes, the window toolkit) contain `unsafe` code of their own, which was not reviewed.
 
+## Going online
+
+Only the file manager does, to look for updates, over HTTPS with the system's certificates (WinHTTP on Windows, `curl` elsewhere). An installer is run only on a click, only from this project's own releases, only with the size and SHA-256 that GitHub gives, and not if either is missing. That guards against damage and a tampered copy on the way, not against somebody who takes over the GitHub account: releases are not signed.
+
 ## Found and fixed
 
 | Problem | Effect | Now |

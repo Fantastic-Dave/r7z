@@ -34,6 +34,8 @@ pub enum Outcome {
     Table(String, Vec<(String, String)>),
     /// A temporary copy to open with its program.
     Launch(PathBuf),
+    /// The installer of a newer version, ready to run.
+    Update(PathBuf),
 }
 pub struct Opened {
     pub arc: SharedArc,

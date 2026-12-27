@@ -19,13 +19,15 @@ fn main() {
 }
 #[cfg(windows)]
 fn run() -> i32 {
-    let (mut quiet, mut dir, mut remove, mut bare) = (false, None, None, false);
+    let (mut quiet, mut dir, mut remove, mut bare, mut renew) = (false, None, None, false, false);
     let mut a = std::env::args_os().skip(1);
     while let Some(x) = a.next() {
         let s = x.to_string_lossy().into_owned();
         match &*s {
             "/S" | "/s" | "--quiet" => quiet = true,
             "--bare" => bare = true,
+            // From the file manager, which is about to close.
+            "--update" => renew = true,
             "--remove" => remove = a.next().map(std::path::PathBuf::from),
             _ => {
                 if let Some(d) = s.strip_prefix("/D=") {
@@ -49,6 +51,9 @@ fn run() -> i32 {
             Err(e) => done(Err(e), quiet),
         };
     }
+    if renew {
+        return update(dir);
+    }
     if !quiet {
         return window::show(dir);
     }
@@ -61,6 +66,22 @@ fn run() -> i32 {
         w.path = false;
     }
     done(place::install(&w, &mut |_| {}).map(|_| ""), true)
+}
+/// Puts the new version over the old one with the same choices, and opens it.
+#[cfg(windows)]
+fn update(dir: Option<std::path::PathBuf>) -> i32 {
+    let w = place::Wish::now(dir);
+    while !place::idle(&w.dir) {
+        if !window::sure("r7z is still open in another window or at work.\n\nClose it, then choose Yes to go on with the update. No leaves the old version as it is.") {
+            return 1;
+        }
+    }
+    let r = place::install(&w, &mut |_| {});
+    if let Err(e) = &r {
+        window::say(e);
+    }
+    place::open(&w.dir.join("r7zfm.exe").display().to_string(), if r.is_ok() { "--updated" } else { "" });
+    r.is_err() as i32
 }
 #[cfg(windows)]
 fn done(r: Result<&str, String>, quiet: bool) -> i32 {

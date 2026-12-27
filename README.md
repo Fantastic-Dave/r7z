@@ -4,6 +4,10 @@
 
 Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://www.7-zip.org) by Igor Pavlov. This project is not made or endorsed by the 7-Zip project.
 
+![The file manager](docs/r7zfm.png)
+
+**[Download](https://github.com/Fantastic-Dave/r7z/releases/latest)** for Windows 10 and 11, 64-bit: `r7z-setup-x64.exe` installs it, `r7z-windows-x64.zip` is the same without installing. For Linux, [build it](#building). What comes next is in [TODO.md](TODO.md).
+
 ## Programs
 
 | File | What it is |
@@ -16,9 +20,13 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 
 `r7z-setup-x64.exe` installs all of it for the current user, by default in `%LOCALAPPDATA%\Programs\r7z`, without administrator rights. It can add shortcuts, the right-click menu, file types and the PATH, and updates an older version in place. Remove r7z under Windows' Installed apps; files of your own in its folder and your settings are kept. `/S` installs without a window, `/D=folder` chooses where, `--bare` leaves out shortcuts and the rest. The programs also work from any folder without installing. None of them are signed, so SmartScreen may warn about them.
 
+### Updates
+
+Once a day, when it starts, `r7zfm` asks GitHub whether there is a newer version, and says so above the files. **Update and restart** downloads the installer, checks it against the SHA-256 that GitHub gives for it, and puts it in place with the choices you made before. Nothing is installed without asking. The question goes to `api.github.com` and holds nothing but r7z's version. Turn it off under Settings > Updates, where you can also ask by hand. A copy that was only unpacked shows the download page instead. The command line never goes online.
+
 ### Settings
 
-Settings are under the ... button (Ctrl+,): theme, size, start folder, what the Extract and Compress windows start with, Explorer's right-click menu and file types.
+Settings are under the ... button (Ctrl+,): theme, size, start folder, updates, what the Extract and Compress windows start with, Explorer's right-click menu and file types.
 
 **File associations** (Settings > File types) work the way Windows 10 and 11 ask for: r7z signs up as an app that can open the types you tick, then opens Windows' Default apps page, where you confirm each one. Windows does not let a program make itself the default, and r7z does not try to get round that. On Windows 10 choose "Set defaults by app" on that page, then r7z; on Windows 11 before its April 2023 update, pick r7z from the list of apps. If r7zfm is moved to another folder, choose the types again.
 
@@ -153,6 +161,8 @@ Checksums: 31 kinds for `r7z h -scrc<name>`, among them CRC32, SHA-2, SHA-3, BLA
 No original file was at hand for these, so expect the odd surprise: Inno Setup before 5.5 and after 6.4, InstallShield cabinets, zfs, apfs, exfat, StuffIt, Compact Pro, PackIt, alz, egg, isz, nrg, cdi, ccd, mds, gdi, registry hives, pri, 16-bit programs, bsa, ba2, Fallout dat, Larian, The Witcher 3, Cyberpunk 2077, RE Engine, GameMaker, vpk, pck, warc, all rpf and Rockstar img, Unreal utoc/ucas, and every game, console and disc format added since: cpk, sarc, narc, u8, xp3, Sims, Total War, League of Legends, FromSoftware, Minecraft, psarc, pbp, nsp, Xbox discs, GameCube and Wii discs, daa, uif, cif, c2d, dax, wux, LUKS, BitLocker, and changed nds, gcm, rarc, bnk and Wwise pck files. (Archives r7z writes for these were read back without a difference by programs of other people: Unreal pak, BSA, BA2, Larian, The Witcher 3, RE Engine, mpq, vpk, Ren'Py, RPG Maker, rpf but for GTA VI's, cpk, xp3, sarc, narc, u8, nsp, psarc, League of Legends, Xbox discs, and Total War from Rome II on. Not so checked: Cyberpunk 2077, GameMaker, Fallout dat, FromSoftware, The Sims, Minecraft, pbp, older Total War. Btrfs and XFS were compared with what Linux itself reads. Unreal pak was tested with files from Epic's own tool, Oodle with real samples, mpq with StormLib, Unity with four bundles from games and made-up files of every version since 5.1, Ren'Py and RPG Maker with one sample of each kind.) CASC and SqPack were tested only with files made by `tests/mk_online.py`, not with a game; CascLib and ironworks read the same contents from those files (but for one SqPack file with a clashing hash, which ironworks does not handle). Not tried on any file at all: CASC's own LZ4 frames, Diablo II from Steam, STFS, rarc, xci, 3ds, cia, Wwise, FMOD, id Tech, BlindWrite, rvz with generated padding, StuffIt X, StuffIt's strongest method, compressed PackIt, PowerPacker, Crunch and winmail.dat with long names, Xbox 360 rpf files with LZX, and a real key from any Rockstar game.
 
 ### Not there
+
+Those that are planned are in [TODO.md](TODO.md).
 
 - Cabinets in several parts, and Quantum, when writing
 - UHA 0.4 and older; `.sq2` and `.ue2`; encrypted ARJ; lrzip 0.12 and encrypted lrzip
