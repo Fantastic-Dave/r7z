@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 fn dat(s: &str) -> Error {
     Error::Data(s.into())
 }
-const SYNC: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
+pub(crate) const SYNC: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
 
 pub(super) struct Track {
     pub no: u32,
@@ -833,13 +833,13 @@ struct Ecm {
     end: bool,
     t: Tables,
 }
-struct Tables {
+pub(crate) struct Tables {
     f: [u8; 256],
     b: [u8; 256],
     e: [u32; 256],
 }
 impl Tables {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut t = Tables { f: [0; 256], b: [0; 256], e: [0; 256] };
         for i in 0..256usize {
             let j = (i << 1 ^ if i & 128 != 0 { 0x11d } else { 0 }) & 255;
@@ -849,7 +849,7 @@ impl Tables {
         }
         t
     }
-    fn edc(&self, e: u32, b: &[u8]) -> u32 {
+    pub fn edc(&self, e: u32, b: &[u8]) -> u32 {
         b.iter().fold(e, |e, x| e >> 8 ^ self.e[((e ^ *x as u32) & 255) as usize])
     }
     fn ecc(&self, s: &mut [u8], major: usize, minor: usize, mul: usize, inc: usize, out: usize) {
@@ -871,7 +871,7 @@ impl Tables {
             s[out + m + major] = a ^ b;
         }
     }
-    fn parity(&self, s: &mut [u8], zero: bool) {
+    pub fn parity(&self, s: &mut [u8], zero: bool) {
         let addr: [u8; 4] = s[12..16].try_into().unwrap();
         if zero {
             s[12..16].fill(0);

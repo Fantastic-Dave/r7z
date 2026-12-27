@@ -306,7 +306,7 @@ impl Args {
                 "em" => o.zip_enc = v.clone(),
                 "check" => o.check = v.clone(),
                 _ if kind == "Par2" && matches!(&**k, "red" | "blocks") => o.extra.push((k.clone(), v.clone())),
-                _ if r7z_core::fmt::is_game(kind) && matches!(&**k, "ver" | "kind" | "mount" | "key" | "boot" | "efi" | "label") => o.extra.push((k.clone(), v.clone())),
+                _ if r7z_core::fmt::is_game(kind) && matches!(&**k, "ver" | "kind" | "mount" | "key" | "boot" | "efi" | "label" | "size") => o.extra.push((k.clone(), v.clone())),
                 "m" => {
                     if kind == "tar" {
                         o.tar_format = v.clone();

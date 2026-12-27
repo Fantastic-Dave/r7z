@@ -145,7 +145,7 @@ impl Btrfs {
     }
 }
 /// Length of the Zstandard frame at the start.
-fn zstd_frame(b: &[u8]) -> Option<usize> {
+pub(crate) fn zstd_frame(b: &[u8]) -> Option<usize> {
     let d = *b.get(4)?;
     let one = d & 0x20 != 0;
     let mut p = 5 + !one as usize + [0, 1, 2, 4][(d & 3) as usize] + [one as usize, 2, 4, 8][(d >> 6) as usize];

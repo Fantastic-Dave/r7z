@@ -227,8 +227,19 @@ pub fn open_squash(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
             Err(_) => break,
         }
     }
+    // Owners; an image is readable without them.
+    let mut ids = vec![];
+    if let Ok(ptr) = src.get(le64(&h, 48), (le16(&h, 26) as usize).div_ceil(2048) * 8) {
+        for c in ptr.chunks_exact(8) {
+            let Ok((b, _)) = fs.meta(le64(c, 0)) else { break };
+            ids.extend(b.chunks_exact(4).map(|c| le32(c, 0)));
+        }
+    }
     let fs = Arc::new(fs);
     let mut a = Ranges::new("SquashFS");
+    if le64(&h, 56) != !0 {
+        a.props.push(("Extended Attributes".into(), "+".into()));
+    }
     a.props.push(("Method".into(), ["?", "ZLIB", "LZMA", "LZO", "XZ", "LZ4", "ZSTD"].get(fs.comp as usize).unwrap_or(&"?").to_string()));
     a.props.push(("Cluster Size".into(), bs.to_string()));
     let ipos = |r: u64| im.get(&(r >> 16)).map(|b| b + (r & 0xffff) as usize).ok_or(Error::Data("SquashFS inode".into()));
@@ -240,6 +251,8 @@ pub fn open_squash(src: Source, _o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         let ty = le16(i, 0);
         let mut en = Entry { path: path.clone(), mtime: Some(from_unix(le32(i, 8) as i64, 0)), ..Default::default() };
+        let own = |o: usize| ids.get(le16(i, o) as usize).map_or(String::new(), |n| n.to_string());
+        (en.user, en.group) = (own(4), own(6));
         let perm = le16(i, 2) as u32;
         let mode = |t: u32| Some(perm | t);
         match ty {

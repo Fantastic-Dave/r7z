@@ -420,7 +420,7 @@ impl Archive for Warned {
         self
     }
 }
-pub(super) fn crc32c(b: &[u8]) -> u32 {
+pub(crate) fn crc32c(b: &[u8]) -> u32 {
     static T: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
     let t = T.get_or_init(|| {
         let mut t = [[0u32; 256]; 8];
@@ -507,8 +507,10 @@ impl Blocks for QcowZ {
         let mut v = Vec::with_capacity(cs);
         let c = Box::new(io::Cursor::new(b));
         if self.zstd {
-            // Trailing sector bytes after the frame are not an error.
-            let mut z = ZstdDecoder::new(ByteIn::new(c));
+            // Behind the frame, up to the end of the sector, lies something else.
+            let mut c = c.into_inner();
+            c.truncate(super::linuxfs::zstd_frame(&c).unwrap_or(c.len()));
+            let mut z = ZstdDecoder::new(ByteIn::new(Box::new(io::Cursor::new(c))));
             let mut t = vec![0; cs];
             let k = read_full(&mut z, &mut t)?;
             v.extend_from_slice(&t[..k]);
@@ -691,7 +693,12 @@ pub fn open_vmdk(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         })
         .collect();
     let s = if ext.len() <= 1 && h.starts_with(b"KDMV") {
-        vmdk_sparse(&src)?
+        // The header counts whole grains; the description has the true size.
+        let s = vmdk_sparse(&src)?;
+        match ext.first().map(|e| e.0.saturating_mul(512)) {
+            Some(n) if n > 0 && n < s.len() => section(&s, 0, n),
+            _ => s,
+        }
     } else {
         let mut v: Vec<Source> = vec![];
         for (n, k, f, off) in ext {
