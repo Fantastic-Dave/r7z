@@ -235,18 +235,10 @@ pub fn open(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             key = Key::ChaCha(k, nonce);
         }
     }
-    let (mut items, mut of, mut seen, mut used) = (vec![], vec![], HashSet::new(), HashSet::new());
+    let (mut items, mut of, mut seen, mut used) = (vec![], vec![], Unique::default(), HashSet::new());
     let mut add = |i: usize, name: String| {
         let (c, p) = (&chunks[pieces[i].chunk], &pieces[i]);
-        let mut n = name.clone();
-        let mut k = 2;
-        while !seen.insert(n.to_lowercase()) {
-            n = match name.rsplit_once('.').filter(|x| !x.1.contains('/')) {
-                Some((a, b)) => format!("{a}~{k}.{b}"),
-                None => format!("{name}~{k}"),
-            };
-            k += 1;
-        }
+        let n = seen.name(&name);
         let mut e = Entry::file(n, p.size);
         e.mtime = Some(times[i]).filter(|t| *t > 1 << 56 && *t < 1 << 58);
         e.encrypted = c.flags & ENC != 0;

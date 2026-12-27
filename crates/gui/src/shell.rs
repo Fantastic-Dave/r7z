@@ -89,7 +89,7 @@ pub const TYPES: &[(&str, &[(&str, &str)])] = &[
     (
         "Games",
         &[
-            ("pak", "Game archive"), ("vpk", "Source engine archive"), ("bsa", "Bethesda archive"), ("ba2", "Bethesda archive"), ("rpf", "Rockstar archive"), ("mpq", "Blizzard archive"), ("wad", "WAD archive"), ("grp", "Build engine archive"), ("pck", "Godot archive"), ("utoc", "Unreal archive"),
+            ("pak", "Game archive"), ("vpk", "Source engine archive"), ("bsa", "Bethesda archive"), ("ba2", "Bethesda archive"), ("rpf", "Rockstar archive"), ("mpq", "Blizzard archive"), ("mix", "Command & Conquer archive"), ("big", "Command & Conquer archive"), ("meg", "Petroglyph archive"), ("wad", "WAD archive"), ("grp", "Build engine archive"), ("pck", "Godot archive"), ("utoc", "Unreal archive"),
             ("bundle", "Game bundle"), ("unity3d", "Unity bundle"), ("assets", "Unity assets"), ("rpa", "Ren'Py archive"), ("rgssad", "RPG Maker archive"), ("rgss2a", "RPG Maker archive"), ("rgss3a", "RPG Maker archive"), ("cpk", "CRI archive"), ("xp3", "Kirikiri archive"), ("package", "Sims package"),
             ("psarc", "PlayStation archive"), ("sarc", "Nintendo archive"), ("szs", "Nintendo archive"), ("narc", "Nintendo DS archive"), ("nds", "Nintendo DS game"), ("dcx", "FromSoftware archive"), ("mca", "Minecraft region"), ("nsp", "Switch package"), ("xci", "Switch card"), ("cia", "3DS package"), ("3ds", "3DS game"), ("pbp", "PSP package"),
         ],

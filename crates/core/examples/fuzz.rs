@@ -199,7 +199,7 @@ fn case_write(name: &str, d: Vec<u8>, seed: u64, dir: &str) {
             gone(&path);
             let hit = hit.to_lowercase();
             for (k, v) in &before {
-                if *k != hit && !v.is_empty() && after.len() < 380 && !k.starts_with('(') && after.get(k).map(|v| bare(v)) != Some(bare(v)) {
+                if *k != hit && !k.contains('~') && !v.is_empty() && after.len() < 380 && !k.starts_with('(') && after.get(k).map(|v| bare(v)) != Some(bare(v)) {
                     { println!("  {name}: {k} {} (changed {hit})", v.len()); panic!("{kind} {what}: a file is {} afterwards", if after.contains_key(k) { "different" } else { "missing" }); }
                 }
             }

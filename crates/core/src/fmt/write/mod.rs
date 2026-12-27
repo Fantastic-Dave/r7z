@@ -12,6 +12,7 @@ use std::io::{Read, SeekFrom};
 
 mod bethesda;
 mod big;
+mod cnc;
 mod gm;
 mod image;
 pub(crate) mod more;
@@ -19,7 +20,7 @@ mod rage;
 mod simple;
 pub(crate) use bethesda::dds;
 
-pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux"];
+pub const KINDS: &[&str] = &["Pak", "Wad", "Grp", "GtaImg", "Pck", "Vpk", "Bsa", "Ba2", "Fallout", "RenPy", "RpgMaker", "Larian", "Witcher", "Cyberpunk", "REEngine", "Mpq", "UnityWebData", "GameMaker", "Unity", "UnityFS", "UnityAssets", "UnrealPak", "Rpf", "Sarc", "Narc", "U8", "Yaz0", "Cpk", "Xp3", "Dbpf", "TotalWar", "Riot", "FromSoft", "Dcx", "Minecraft", "Psarc", "Pbp", "Nsp", "Xiso", "Iso", "Cso", "Dax", "Gcz", "Wux", "Mix", "Big", "Meg"];
 /// Those that hold one file, as gzip does.
 pub const SINGLE: &[&str] = &["Yaz0", "Dcx", "Cso", "Dax", "Gcz", "Wux"];
 
@@ -37,6 +38,9 @@ pub fn create(kind: &str, items: Vec<NewItem>, old: Option<&dyn Archive>, o: &Wr
         "Fallout" => simple::fallout(&mut out, v),
         "UnrealPak" => super::unreal::write(&mut out, v),
         "Rpf" => rage::write(&mut out, v),
+        "Mix" => cnc::mix(&mut out, v),
+        "Big" => cnc::big(&mut out, v),
+        "Meg" => cnc::meg(&mut out, v),
         "GameMaker" => gm::write(&mut out, v),
         "Unity" | "UnityFS" | "UnityAssets" => super::unity::write(kind, &mut out, v),
         "Bsa" => bethesda::bsa(&mut out, v),

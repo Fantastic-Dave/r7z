@@ -37,7 +37,7 @@ Files copied in `r7zfm` can be pasted in Explorer and the other way round; what 
 - **Disks and images:** dmg, vhd, vhdx (also with a parent), vmdk, vdi, qcow, E01, adf, hdf, d64, t64, atr, DiskCopy, ImageDisk, D88, Parallels, QED; mbr, gpt, apm, lvm, Android super and vbmeta, UEFI firmware
 - **File systems:** ntfs (also files packed by `compact /exe`), fat, exfat, ext2-4, btrfs (all compressions, subvolumes and snapshots), xfs (versions 4 and 5), hfs+, apfs, zfs, ufs, squashfs, cramfs, erofs, romfs, littlefs, zealfs
 - **Encrypted disks:** LUKS 1 and 2, BitLocker (password, recovery key)
-- **Games:** Rockstar rpf (GTA IV, V and VI, Red Dead Redemption 1 and 2, Max Payne 3, Midnight Club) and img, Unreal Engine pak and utoc/ucas, Unity (asset bundles, `.assets`, web builds), Fallout and Elder Scrolls (Fallout 1 and 2 dat, bsa, ba2 up to Starfield), Blizzard mpq and maps, Larian pak and lsv (Divinity: Original Sin 1 and 2, Baldur's Gate 3), The Witcher 3 bundle, Cyberpunk 2077 archive, Capcom RE Engine pak, Ren'Py rpa, RPG Maker (XP, VX, VX Ace), GameMaker data files, Quake pak, wad, grp, vpk, Godot pck, FromSoftware (bnd, bhd/bdt, dcx), Total War pack, The Sims and SimCity package, League of Legends wad, Minecraft regions, PlayStation psarc, Nintendo sarc, narc, u8, rarc and szs, CRI cpk, Kirikiri xp3, id Tech (Doom 2016 and Eternal), Wwise bnk and pck, FMOD fsb, CASC (World of Warcraft, Diablo, Overwatch, StarCraft, Call of Duty from Battle.net), Final Fantasy XIV's SqPack
+- **Games:** Rockstar rpf (GTA IV, V and VI, Red Dead Redemption 1 and 2, Max Payne 3, Midnight Club) and img, Unreal Engine pak and utoc/ucas, Unity (asset bundles, `.assets`, web builds), Fallout and Elder Scrolls (Fallout 1 and 2 dat, bsa, ba2 up to Starfield), Blizzard mpq and maps, Command & Conquer (mix from the first game to Red Alert 2 and Renegade, big from Generals on, the Remastered Collection's meg, audio.idx/bag), Larian pak and lsv (Divinity: Original Sin 1 and 2, Baldur's Gate 3), The Witcher 3 bundle, Cyberpunk 2077 archive, Capcom RE Engine pak, Ren'Py rpa, RPG Maker (XP, VX, VX Ace), GameMaker data files, Quake pak, wad, grp, vpk, Godot pck, FromSoftware (bnd, bhd/bdt, dcx), Total War pack, The Sims and SimCity package, League of Legends wad, Minecraft regions, PlayStation psarc, Nintendo sarc, narc, u8, rarc and szs, CRI cpk, Kirikiri xp3, id Tech (Doom 2016 and Eternal), Wwise bnk and pck, FMOD fsb, CASC (World of Warcraft, Diablo, Overwatch, StarCraft, Call of Duty from Battle.net), Final Fantasy XIV's SqPack
 - **Mail, documents, data:** eml, mht, mbox, winmail.dat, pdf (embedded streams), chm, hxs, OneNote, swf, flv, registry hives, pri, gguf, safetensors, uuencode, xxencode, yEnc, base64, Intel hex
 
 ### Encrypted game archives
@@ -56,6 +56,8 @@ r7z has no keys of these games in it. It looks for them in your own copy of the 
 The program is found by itself if it is in the archive's folder or one above it. Its place is then kept in `games.txt`, so archives elsewhere open too. Otherwise enter its path where the password is asked for (`-p<path>` on the command line). Key files can also go into a `keys` folder, and Unreal keys into `keys/unreal.txt`, one a line. `keys` and `names` folders are looked for beside r7z and in its settings folder (`%APPDATA%\r7z`, `~/.config/r7z`).
 
 GTA VI and Red Dead Redemption 2 archives hold no file names, only hashes of them. `names/gta6.txt.zst` beside r7z has the 787,000 that vicerpf found (about 80% of the files); a list of your own can be put there as `rdr2.txt`. A list made by vicerpf on the same computer is used too.
+
+Command & Conquer's mix files hold no names either, except Renegade's. `names/cnc.txt.zst` beside r7z has 21,000 of them, from the list that comes with XCC and OpenRA (GPL 3); more can go into `names/cnc.txt`. A mix that r7z writes also carries its own list, the way XCC's do, and is never encrypted, which the games accept. Encrypted headers are read with the public key from EA's published source. `audio.idx` needs `audio.bag` beside it: extract both from `audio.mix` first. Encrypted meg files do not open.
 
 Mpq, RE Engine, Ren'Py and RPG Maker archives need no key from you: theirs is in the archive, or the same in every game and built into r7z (RE Engine's, from ree-pak-rs).
 
@@ -84,6 +86,9 @@ Files can be added, replaced, renamed and deleted with the usual commands (`a u 
 | Larian pak | yes | yes | 18 Baldur's Gate 3, 16, 15, 13 Divinity: Original Sin 2, 10, 9, 7 |
 | Witcher 3 bundle, Cyberpunk 2077 archive, RE Engine pak | yes | yes | |
 | mpq | yes | yes | 1, 2 |
+| Command & Conquer mix | yes | yes | ts Tiberian Sun and Red Alert 2, ra Red Alert, td the first game, renegade |
+| Command & Conquer big | yes | yes | F Generals (and The Battle for Middle-earth), 4 Command & Conquer 3, Red Alert 3 |
+| Petroglyph meg | yes | yes | 3 Command & Conquer Remastered, 2, 1 Star Wars: Empire at War |
 | vpk; Godot pck | yes | yes | 1, 2; 2 (Godot 4), 1 (Godot 3), 3 |
 | Quake pak, grp; wad | yes | yes | wad: PWAD, IWAD, WAD2, WAD3 |
 | Ren'Py rpa; RPG Maker | yes | yes | 3.0, 2.0; 3 (VX Ace), 1 (XP and VX) |

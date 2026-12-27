@@ -368,7 +368,7 @@ struct Casc {
     st: Arc<Store>,
     list: Vec<Entry>,
     items: Vec<Item>,
-    seen: HashSet<u64>,
+    seen: Unique,
     props: Vec<(String, String)>,
     warn: Vec<String>,
     absent: usize,
@@ -377,18 +377,7 @@ impl Casc {
     fn add(&mut self, name: &str, parts: Vec<(Place, u64)>) {
         let name = name.replace(['\\', ':'], "/");
         let name = name.split('/').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("/");
-        let mut n = name.clone();
-        let mut k = 2;
-        while !self.seen.insert(xxhash_rust::xxh3::xxh3_64(n.to_lowercase().as_bytes())) {
-            n = match name.rsplit_once('.').filter(|x| !x.1.contains('/')) {
-                Some((a, b)) => format!("{a}~{k}.{b}"),
-                None => format!("{name}~{k}"),
-            };
-            k += 1;
-            if k > 1000 {
-                return;
-            }
-        }
+        let n = self.seen.name(&name);
         let mut e = Entry::file(n, parts.iter().map(|p| p.1).sum());
         e.packed = Some(parts.iter().map(|p| p.0 .2 as u64).sum());
         e.method = "BLTE".into();
@@ -942,7 +931,7 @@ pub fn open_casc(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         let mut w = conf(&cfg, k)?.split_whitespace();
         Some((hex::<16>(w.next()?)?, w.next().and_then(hex::<16>)))
     };
-    let mut a = Casc { st: st.clone(), list: vec![], items: vec![], seen: HashSet::new(), props: vec![], warn, absent: 0 };
+    let mut a = Casc { st: st.clone(), list: vec![], items: vec![], seen: Unique::default(), props: vec![], warn, absent: 0 };
     for (k, n) in [("build-name", "Build"), ("build-product", "Game"), ("build-uid", "Product")] {
         if let Some(v) = conf(&cfg, k) {
             a.props.push((n.into(), v.into()));
@@ -1004,6 +993,6 @@ pub fn open_casc(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     if a.absent > 0 {
         a.props.push(("Not on this disk".into(), format!("{} files", a.absent)));
     }
-    a.seen = HashSet::new();
+    a.seen = Unique::default();
     Ok(Box::new(a))
 }

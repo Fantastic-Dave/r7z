@@ -12,7 +12,7 @@ use crate::codec::deflate::Inflate;
 use crate::error::*;
 use crate::io::*;
 use crate::util::text;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{self, Cursor, Read};
 
 
@@ -561,7 +561,7 @@ pub fn open_sqpack(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
     let mut a = Sq { list: vec![], at: vec![], data, props: vec![], warn: vec![] };
     let known = n.found.len() + x.named.len();
     let mut all: Vec<(String, u8, u64)> = vec![];
-    let mut seen = HashSet::new();
+    let mut seen = crate::util::Unique::default();
     for (i, e) in x.v.iter().enumerate() {
         let name = match n.found.remove(&(i as u32)) {
             Some(n) => n,
@@ -596,10 +596,7 @@ pub fn open_sqpack(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
                 _ => "",
             };
         }
-        while !seen.insert(name.clone()) {
-            name.push('~');
-        }
-        let mut e = Entry::file(name, 0);
+        let mut e = Entry::file(seen.name(&name), 0);
         (e.size, e.packed) = (size, packed);
         e.method = ["", "Empty", "Deflate", "Model", "Texture"].get(kind as usize).copied().unwrap_or("").into();
         a.list.push(e);

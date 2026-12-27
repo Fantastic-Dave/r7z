@@ -120,7 +120,7 @@ pub fn open(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
             all.push(r[26..42].try_into().unwrap());
         }
     }
-    let (mut items, mut of, mut seen) = (vec![], vec![], std::collections::HashSet::new());
+    let (mut items, mut of, mut seen) = (vec![], vec![], Unique::default());
     for i in 0..raw.len() {
         let (n, dir, flags, size, ..) = raw[i];
         // Unused places in the table have no name or no data.
@@ -167,15 +167,7 @@ pub fn open(src: Source, o: &OpenOpts) -> Result<Box<dyn Archive>> {
         }
         let p = format!("{}/{}", dirs.get(dir as usize).map_or("", |x| x), name(n)).replace('\\', "/");
         let p = p.split('/').filter(|x| !x.is_empty() && *x != "." && *x != "..").collect::<Vec<_>>().join("/");
-        let mut q = p.clone();
-        let mut c = 2;
-        while !seen.insert(q.to_lowercase()) {
-            q = match p.rsplit_once('.').filter(|x| !x.1.contains('/')) {
-                Some((a, b)) => format!("{a}~{c}.{b}"),
-                None => format!("{p}~{c}"),
-            };
-            c += 1;
-        }
+        let q = seen.name(&p);
         let mut e = Entry::file(q, size);
         e.packed = Some(stored);
         e.method = if fl & 4 != 0 { "Deflate" } else { "Copy" }.into();

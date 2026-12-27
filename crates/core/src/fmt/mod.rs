@@ -8,6 +8,7 @@ pub mod games3;
 pub mod locked;
 pub mod linuxfs;
 pub mod casc;
+pub mod cnc;
 pub mod sqpack;
 pub mod par2;
 pub mod freearc;
@@ -277,6 +278,11 @@ pub static FORMATS: &[Format] = &[
     f!("IdTech", &["resources"], false, Some(|h| at(h, 0, b"IDCL")), games3::open_idcl),
     f!("CASC", &["info", "idx", "config"], false, Some(casc::is_casc), casc::open_casc),
     f!("SqPack", &["index", "index2", "dat0", "dat1"], false, Some(sqpack::is_sqpack), sqpack::open_sqpack),
+    f!("Mix", &["mix", "dbs"], true, None, cnc::open_mix),
+    f!("Big", &["big"], true, Some(cnc::is_big), cnc::open_big),
+    f!("Meg", &["meg"], true, None, cnc::open_meg),
+    f!("AudioIdx", &["idx"], false, Some(|h| at(h, 0, b"GABA")), cnc::open_idx),
+    f!("AudioBag", &["bag"], false, None, cnc::open_bag),
     f!("IdIndex", &["index"], false, Some(|h| at(h, 0, b"\x05SER")), games3::open_idindex),
     f!("GameCube", &["gcm"], false, Some(disc2::is_gc), disc2::open_gc),
     f!("Gcz", &["gcz"], true, Some(|h| le32(h, 0) == 0xb10bc001), disc2::open_gcz),

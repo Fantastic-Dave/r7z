@@ -4,7 +4,7 @@ use crate::codec::{deflate::Inflate, lz4};
 use crate::error::*;
 use crate::io::*;
 use crate::util::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::Arc;
 
@@ -14,23 +14,15 @@ fn dat(s: &str) -> Error {
 /// Collects files, giving a second one of the same name another.
 pub struct Files {
     pub a: Ranges,
-    seen: HashSet<String>,
+    seen: Unique,
 }
 impl Files {
     pub fn new(kind: &'static str) -> Self {
-        Files { a: Ranges::new(kind), seen: HashSet::new() }
+        Files { a: Ranges::new(kind), seen: Unique::default() }
     }
     pub fn add(&mut self, name: &str, size: u64, s: Source) -> &mut Entry {
         let name = name.replace('\\', "/").split('/').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("/");
-        let mut n = name.clone();
-        let mut k = 2;
-        while !self.seen.insert(n.to_lowercase()) {
-            n = match name.rsplit_once('.').filter(|x| !x.1.contains('/')) {
-                Some((a, b)) => format!("{a}~{k}.{b}"),
-                None => format!("{name}~{k}"),
-            };
-            k += 1;
-        }
+        let n = self.seen.name(&name);
         self.a.add(Entry::file(n, size), Some(s));
         self.a.items.last_mut().unwrap()
     }

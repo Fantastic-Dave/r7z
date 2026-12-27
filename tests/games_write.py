@@ -63,6 +63,9 @@ one = {k.split("/")[-1]: v for k, v in F.items()}
 lump = {k.split(".")[0].upper(): v for k, v in one.items()}
 life("pak", ".pak", F, ["-tPak"])
 for v in ("PWAD", "WAD3"): life("wad " + v, ".wad", lump, ["-tWad", "-mver=" + v])
+for v in ("td", "ra", "ts", "renegade"): life("mix " + v, ".mix", {k: x for k, x in one.items()}, ["-mver=" + v])
+for v in "F4": life("big " + v, ".big", F, ["-mver=" + v])
+for v in "123": life("meg " + v, ".meg", U, ["-mver=" + v])
 life("grp", ".grp", {k.upper(): v for k, v in one.items()})
 life("img", ".img", {k: v + bytes(-len(v) % 2048) for k, v in one.items() if v}, new=lambda k, v: v + bytes(2048), sw=["-tGtaImg"])
 for v in "123": life("pck " + v, ".pck", F, ["-mver=" + v])

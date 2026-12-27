@@ -243,3 +243,30 @@ pub fn prefetch<T>(s: &[T], i: usize) {
     #[cfg(not(target_arch = "x86_64"))]
     let _ = (s, i);
 }
+
+/// Gives every file of an archive a name of its own: `a.txt`, `a~2.txt` ...
+/// Case makes no difference. A million files of one name are no trouble.
+#[derive(Default)]
+pub struct Unique(std::collections::HashMap<u64, u32>);
+impl Unique {
+    pub fn name(&mut self, name: &str) -> String {
+        let key = |n: &str| xxhash_rust::xxh3::xxh3_64(n.to_lowercase().as_bytes());
+        let first = key(name);
+        let Some(&k) = self.0.get(&first) else {
+            self.0.insert(first, 2);
+            return name.into();
+        };
+        for k in k.. {
+            let n = match name.rsplit_once('.').filter(|x| !x.1.contains('/')) {
+                Some((a, b)) => format!("{a}~{k}.{b}"),
+                None => format!("{name}~{k}"),
+            };
+            if let std::collections::hash_map::Entry::Vacant(e) = self.0.entry(key(&n)) {
+                e.insert(2);
+                self.0.insert(first, k + 1);
+                return n;
+            }
+        }
+        name.into()
+    }
+}

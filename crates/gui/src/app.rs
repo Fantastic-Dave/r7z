@@ -127,7 +127,7 @@ impl Kind {
     }
     /// Whether the level means anything.
     fn packs(&self) -> bool {
-        !matches!(self.kind, "tar" | "Par2" | "Sarc" | "Narc" | "U8" | "Nsp" | "Pbp" | "TotalWar" | "Iso" | "Xiso" | "Wux" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
+        !matches!(self.kind, "tar" | "Par2" | "Sarc" | "Narc" | "U8" | "Nsp" | "Pbp" | "TotalWar" | "Mix" | "Big" | "Meg" | "Iso" | "Xiso" | "Wux" | "Pak" | "Wad" | "Grp" | "GtaImg" | "Pck" | "Vpk" | "RenPy" | "RpgMaker" | "Cyberpunk" | "UnityWebData") && self.set != [("ver", "100")]
     }
 }
 const fn k(label: &'static str, ext: &'static str) -> Kind {
@@ -202,6 +202,14 @@ const KINDS: &[Kind] = &[
     g("RPG Maker VX Ace (rgss3a)", "RpgMaker", "rgss3a", &[("ver", "3")]),
     g("RPG Maker VX (rgss2a)", "RpgMaker", "rgss2a", &[("ver", "1")]),
     g("RPG Maker XP (rgssad)", "RpgMaker", "rgssad", &[("ver", "1")]),
+    g("Tiberian Sun, Red Alert 2 (mix)", "Mix", "mix", &[("ver", "ts")]),
+    g("Red Alert (mix)", "Mix", "mix", &[("ver", "ra")]),
+    g("Command & Conquer 1 (mix)", "Mix", "mix", &[("ver", "td")]),
+    g("C&C Renegade (mix)", "Mix", "mix", &[("ver", "renegade")]),
+    g("C&C Generals (big)", "Big", "big", &[("ver", "F")]),
+    g("C&C 3, Red Alert 3 (big)", "Big", "big", &[("ver", "4")]),
+    g("C&C Remastered (meg)", "Meg", "meg", &[("ver", "3")]),
+    g("Star Wars: Empire at War (meg)", "Meg", "meg", &[("ver", "1")]),
     g("Total War: Warhammer II, III (pack)", "TotalWar", "pack", &[("ver", "5")]),
     g("Total War: Rome II to Warhammer (pack)", "TotalWar", "pack", &[("ver", "4")]),
     g("Total War: Shogun 2 (pack)", "TotalWar", "pack", &[("ver", "3")]),
