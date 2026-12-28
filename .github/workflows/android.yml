@@ -33,6 +33,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Its two tools disagree about the usual place.
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -45,6 +48,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"; ls -l /dev/kvm; df -h / | tail -1
           M=$ANDROID_HOME/cmdline-tools/latest/bin
           (yes || true) | $M/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
           echo no | $M/avdmanager create avd -n phone -d pixel_6 -k "system-images;android-34;google_apis;x86_64" > /dev/null
@@ -52,7 +56,7 @@ jobs:
       - name: Try it
         run: |
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 10'
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 10' || { tail -30 emulator.log; adb devices; exit 1; }
           keytool -genkeypair -keystore try.jks -storepass trytry -alias try -keyalg RSA -dname CN=try -validity 9 2> /dev/null
           $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner sign --ks try.jks --ks-pass pass:trytry --out try.apk dist/r7z-android-unsigned.apk
           chmod +x dist/r7z-here; bash tests/android.sh try.apk dist/r7z-here pictures
