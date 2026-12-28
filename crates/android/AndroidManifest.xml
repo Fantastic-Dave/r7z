@@ -14,7 +14,7 @@
     </queries>
     <application android:label="r7z" android:icon="@mipmap/icon" android:theme="@style/App" android:requestLegacyExternalStorage="true" android:allowBackup="false" android:hasCode="true" android:extractNativeLibs="true">
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale">
+            android:configChanges="mcc|mnc|touchscreen|colorMode|fontWeightAdjustment|grammaticalGender|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale">
             <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

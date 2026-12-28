@@ -9,6 +9,15 @@ public final class Main extends android.app.NativeActivity {
         nudge();
     }
 
+    /**
+     * The Rust side cannot let go of its window and take another, and Android
+     * would wait for that for ever. A new process starts afresh instead.
+     */
+    @Override
+    protected void onDestroy() {
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
     /** Has the window look at what has come. */
     private static native void nudge();
 

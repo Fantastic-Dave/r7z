@@ -17,6 +17,8 @@ alive() {
     [ -n "$2" ] || grep -q "mCurrentFocus=.*$I/" <<< "$w" || die "$1: another window is in front"
     say "$1"
 }
+# Slow emulators have the system complain about its own parts.
+adb shell settings put global hide_error_dialogs 1
 adb install -r "$A" > /dev/null; say "installs"
 adb logcat -c; adb shell am start -W -n $I/.Main > /dev/null; pic 1-access 6; alive "starts and asks for the files"
 # Through the real question: Continue, then what Android asks.
@@ -26,11 +28,16 @@ tap() { # the middle of the part of the screen with this text
     [ -n "$b" ] || die "there is no \"$1\" to press"; read -r x0 y0 x1 y1 <<< "$b"; adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2)); sleep 3
 }
 read -r W H < <(adb shell wm size | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p'); S=$(adb shell wm density | sed 's/.*: //' | tail -1)
+# Continue is somewhere in the middle: from there up and down until it is hit.
+front() { adb shell dumpsys window | grep mCurrentFocus; }
+for k in 53 50 47 44 56 59; do
+    adb shell input tap $((W / 2)) $((H * k / 100)); sleep 4; front | grep -q "$I/" || break
+done
+adb exec-out screencap -p > "$P/1-question.png"
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ]; then
-    adb shell input tap $((W / 2)) "${GO:-$((H * 53 / 100))}"; pic 1-question 4
     tap 'text="Allow access|class="android.widget.Switch"'; pic 1-allowed 2; adb shell input keyevent KEYCODE_BACK
 else
-    adb shell input tap $((W / 2)) "${GO:-$((H * 53 / 100))}"; pic 1-question 4; tap 'text="allow"'
+    tap 'text="allow"'
 fi
 mkdir "$T/in"; seq 100000 > "$T/in/numbers.txt"; head -c 2000000 /dev/urandom > "$T/in/noise.bin"; "$R" a "$T/test.7z" "$T/in/." > /dev/null; cp "$T/test.7z" "$T/shared.7z"
 adb push "$T/test.7z" $D/ > /dev/null; adb push "$T/shared.7z" $D/ > /dev/null
@@ -51,3 +58,6 @@ say "unpacks to Download"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; pic 7-turned 4; alive "survives turning"; adb shell settings put system user_rotation 0
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -n $I/.Main > /dev/null; pic 8-again 3; alive "comes back"
 adb shell cmd uimode night yes; pic 9-dark 3; alive "goes dark"
+# Android may take the window away at any time, and give it back later.
+adb shell cmd uimode night no; adb shell settings put global always_finish_activities 1; adb shell input keyevent KEYCODE_HOME; sleep 5
+adb shell am start -W -n $I/.Main > /dev/null; pic 10-afresh 6; alive "starts afresh after Android closed it"; adb shell settings put global always_finish_activities 0
