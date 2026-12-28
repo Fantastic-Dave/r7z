@@ -28,11 +28,12 @@ jobs:
       - name: Install it and try it
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy ./dist/r7z-linux-$ARCH.deb xvfb imagemagick libgl1-mesa-dri > /dev/null
+          sudo apt-get install -qy ./dist/r7z-linux-$ARCH.deb xvfb imagemagick libgl1-mesa-dri xdg-utils libglib2.0-bin > /dev/null
           bash tests/unix.sh /usr/bin
           printf hello > hello.txt; r7z a hello.7z hello.txt README.md > /dev/null
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -s "-screen 0 1280x800x24" bash tests/types.sh /usr/bin/r7zfm
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -s "-screen 0 1280x800x24" bash -c 'r7zfm hello.7z & sleep 15; import -window root window.png; kill -0 $! && kill $!'
-          sudo apt-get remove -qy r7z > /dev/null; test ! -e /usr/bin/r7z
+          sudo apt-get remove -qy r7z > /dev/null; test ! -e /usr/bin/r7z; test ! -e /usr/share/mime/packages/r7z.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: r7z-linux-${{ matrix.arch }}
@@ -65,7 +66,8 @@ jobs:
           bash tests/unix.sh $M
           printf hello > hello.txt; $M/r7z a hello.7z hello.txt README.md > /dev/null
           $M/r7zfm hello.7z & sleep 15; screencapture -x window.png || true; kill -0 $! && kill $!
-          open -a r7z; sleep 8; pgrep -x r7zfm; pkill -x r7zfm
+          open -a r7z; sleep 8; pgrep -x r7zfm; pkill -x r7zfm; sleep 2
+          bash tests/types.sh $M/r7zfm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: r7z-macos

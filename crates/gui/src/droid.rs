@@ -92,6 +92,27 @@ pub fn note(s: &str) {
         unsafe { __android_log_write(6, c"r7z".as_ptr(), t.as_ptr()) };
     }
 }
+/// Which of the manifest's entries for file types are on; see `kinds::PARTS`.
+pub fn parts() -> Vec<bool> {
+    crate::kinds::PARTS.iter().map(|(id, _, on)| java(|e, me| {
+        let (m, c) = part(e, me, id)?;
+        e.call_method(&m, "getComponentEnabledSetting", "(Landroid/content/ComponentName;)I", &[JValue::from(&c)])?.i()
+    }).map_or(*on, |s| if s == 0 { *on } else { s == 1 })).collect()
+}
+pub fn set_part(i: usize, on: bool) -> io::Result<()> {
+    java(|e, me| {
+        let (m, c) = part(e, me, crate::kinds::PARTS[i].0)?;
+        // The last: without ending the app.
+        e.call_method(&m, "setComponentEnabledSetting", "(Landroid/content/ComponentName;II)V", &[JValue::from(&c), JValue::from(if on { 1 } else { 2 }), JValue::from(1)])?.v()
+    })
+}
+/// Android's keeper of apps, and the name of one entry.
+fn part<'a>(e: &mut JNIEnv<'a>, me: &JObject, id: &str) -> Jni<(JObject<'a>, JObject<'a>)> {
+    let m = e.call_method(me, "getPackageManager", "()Landroid/content/pm/PackageManager;", &[])?.l()?;
+    let p = e.call_method(me, "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
+    let n = e.new_string(format!("io.github.fantasticdave.r7z.{id}"))?;
+    Ok((m, e.new_object("android/content/ComponentName", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::from(&p), JValue::from(&n)])?))
+}
 /// Colours the system's bars like the window.
 pub fn bars(dark: bool) {
     let _ = java(|e, me| e.call_method(me, "bars", "(Z)V", &[JValue::from(dark)])?.v());

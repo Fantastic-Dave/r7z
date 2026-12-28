@@ -89,14 +89,23 @@ pub fn groups() -> &'static [Group] {
 pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     groups().iter().flat_map(|g| &g.types)
 }
-/// Ticked at first: all that is not shared.
-pub fn usual() -> impl Iterator<Item = &'static str> {
+/// All that is not shared.
+pub fn own() -> impl Iterator<Item = &'static str> {
     groups().iter().filter(|g| !g.shared).flat_map(|g| g.types.iter().map(|t| t.0))
+}
+/// What a Mac itself opens, to install a program from it or to look inside.
+pub const MAC: &[&str] = &["dmg", "iso", "cdr", "toast", "img"];
+/// What Linux installs programs from.
+const LINUX: &[&str] = &["deb", "udeb", "rpm"];
+/// Ticked at first: all that is not shared, but for what the system needs.
+pub fn usual() -> impl Iterator<Item = &'static str> {
+    let not: &[&str] = if cfg!(target_os = "macos") { MAC } else if cfg!(target_os = "linux") { LINUX } else { &[] };
+    own().filter(|e| !not.contains(e))
 }
 /// Whether a double click in r7z's window opens it there.
 pub fn opens(ext: &str) -> bool {
     static M: OnceLock<HashMap<&'static str, ()>> = OnceLock::new();
-    M.get_or_init(|| usual().chain(INSIDE.iter().copied()).map(|e| (e, ())).collect()).contains_key(ext)
+    M.get_or_init(|| own().chain(INSIDE.iter().copied()).map(|e| (e, ())).collect()).contains_key(ext)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ mod app;
 mod droid;
 mod icons;
 mod jobs;
+mod kinds;
 mod look;
 mod news;
 mod ops;
@@ -82,6 +83,28 @@ fn run() -> eframe::Result {
             }
             std::process::exit(r.is_err() as i32);
         }
+        // For the scripts in tools/: lists of the file types.
+        "--print-linux-entry" => {
+            let own: Vec<_> = types::own().collect();
+            print!("{}", kinds::linux_entry("r7zfm", "Icon=r7z\n", &kinds::mimes(own.into_iter())));
+            return Ok(());
+        }
+        // With little weight, so that what the system knows better goes first.
+        "--print-linux-types" => {
+            print!("{}", kinds::linux_types(types::own(), 40));
+            return Ok(());
+        }
+        "--print-mac-types" => {
+            print!("{}", kinds::mac_types());
+            return Ok(());
+        }
+        // Who opens what, for the tests.
+        "--print-openers" => {
+            let mut v: Vec<_> = shell::openers().into_iter().collect();
+            v.sort();
+            v.iter().for_each(|(e, (n, us))| println!("{e}\t{}\t{n}", if *us { "r7z" } else { "-" }));
+            return Ok(());
+        }
         "" | "--open" => {}
         // Started again by the installer.
         "--updated" => files.clear(),
@@ -98,5 +121,16 @@ fn run() -> eframe::Result {
         centered: true,
         ..Default::default()
     };
-    eframe::run_native("r7z", o, Box::new(move |cc| Ok(Box::new(app::App::new(cc, &verb, files)))))
+    let make: eframe::AppCreator<'_> = Box::new(move |cc| Ok(Box::new(app::App::new(cc, &verb, files))));
+    #[cfg(target_os = "macos")]
+    {
+        // By hand, to get in between: see `shell::listen`.
+        let l = winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+        shell::listen();
+        let mut a = eframe::create_native("r7z", o, make, &l);
+        l.run_app(&mut a)?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    eframe::run_native("r7z", o, make)
 }

@@ -337,6 +337,28 @@ impl App {
         self.goto();
         self.open_disk(ctx, p);
     }
+    /// Opens what Finder has handed over, one after the other.
+    #[cfg(target_os = "macos")]
+    fn arrived(&mut self, ctx: &Context) {
+        let _ = crate::shell::CTX.set(ctx.clone());
+        if self.job.is_some() || self.dlg.is_some() {
+            return;
+        }
+        let Some(p) = crate::shell::arrived() else { return };
+        self.settings = None;
+        let dir = if p.is_dir() { p.clone() } else { p.parent().map(|p| p.to_path_buf()).unwrap_or_default() };
+        if !self.at_home() {
+            self.new_tab(dir);
+        } else if p.is_dir() {
+            self.dir = dir;
+            self.goto();
+        }
+        if p.is_file() {
+            self.open_from(ctx, p);
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
     /// The parts of the address, first to last.
     fn crumbs(&self) -> Vec<(String, Go)> {
         let mut v = vec![];
@@ -1563,6 +1585,8 @@ impl eframe::App for App {
         }
         self.look.scripts.need(&ctx, self.rows.iter().map(|r| &*r.name));
         self.edges(&ctx);
+        #[cfg(target_os = "macos")]
+        self.arrived(&ctx);
         if self.settings.is_some() {
             self.settings_ui(ui);
             self.dialogs(&ctx);

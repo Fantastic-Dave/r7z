@@ -20,6 +20,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <!-- File types: written by a test in kinds.rs -->
+        <activity-alias android:name=".Archives" android:targetActivity=".Main" android:exported="true" android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -28,43 +31,69 @@
                 <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-zip" />
                 <data android:mimeType="application/vnd.rar" />
-                <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/x-rar" />
+                <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/x-tar" />
                 <data android:mimeType="application/x-gtar" />
-                <data android:mimeType="application/x-compressed-tar" />
-                <data android:mimeType="application/x-gzip" />
                 <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-gzip" />
+                <data android:mimeType="application/x-compressed-tar" />
+                <data android:mimeType="application/x-gtar-compressed" />
                 <data android:mimeType="application/x-bzip2" />
                 <data android:mimeType="application/x-bzip" />
+                <data android:mimeType="application/x-bzip2-compressed-tar" />
+                <data android:mimeType="application/x-bzip-compressed-tar" />
+                <data android:mimeType="application/x-bzip1-compressed-tar" />
                 <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/x-xz-compressed-tar" />
                 <data android:mimeType="application/x-lzma" />
+                <data android:mimeType="application/x-lzma-compressed-tar" />
                 <data android:mimeType="application/zstd" />
                 <data android:mimeType="application/x-zstd" />
+                <data android:mimeType="application/x-zstd-compressed-tar" />
                 <data android:mimeType="application/x-lz4" />
+                <data android:mimeType="application/x-lz4-compressed-tar" />
                 <data android:mimeType="application/x-lzip" />
+                <data android:mimeType="application/x-lzip-compressed-tar" />
                 <data android:mimeType="application/x-lzop" />
+                <data android:mimeType="application/x-tzo" />
+                <data android:mimeType="application/x-bzip3" />
+                <data android:mimeType="application/x-bzip3-compressed-tar" />
+                <data android:mimeType="application/x-compress" />
+                <data android:mimeType="application/x-tarz" />
+                <data android:mimeType="application/x-lrzip" />
+                <data android:mimeType="application/x-lrzip-compressed-tar" />
+                <data android:mimeType="application/vnd.ms-cab-compressed" />
+                <data android:mimeType="application/x-cab-compressed" />
+                <data android:mimeType="application/x-arj" />
+                <data android:mimeType="application/x-lha" />
+                <data android:mimeType="application/x-lzh" />
+                <data android:mimeType="application/x-lzh-compressed" />
                 <data android:mimeType="application/x-cpio" />
-                <data android:mimeType="application/x-archive" />
-                <data android:mimeType="application/vnd.debian.binary-package" />
-                <data android:mimeType="application/x-debian-package" />
                 <data android:mimeType="application/x-rpm" />
                 <data android:mimeType="application/x-redhat-package-manager" />
-                <data android:mimeType="application/vnd.ms-cab-compressed" />
-                <data android:mimeType="application/x-arj" />
-                <data android:mimeType="application/x-lzh-compressed" />
-                <data android:mimeType="application/x-lha" />
-                <data android:mimeType="application/x-ace-compressed" />
-                <data android:mimeType="application/x-alz" />
-                <data android:mimeType="application/x-stuffit" />
-                <data android:mimeType="application/x-iso9660-image" />
-                <data android:mimeType="application/x-cd-image" />
-                <data android:mimeType="application/x-apple-diskimage" />
-                <data android:mimeType="application/x-ms-wim" />
+                <data android:mimeType="application/vnd.debian.binary-package" />
+                <data android:mimeType="application/x-debian-package" />
+                <data android:mimeType="application/x-deb" />
+                <data android:mimeType="application/x-archive" />
                 <data android:mimeType="application/x-xar" />
-                <data android:mimeType="application/java-archive" />
-                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-ace" />
+                <data android:mimeType="application/x-ace-compressed" />
+                <data android:mimeType="application/x-zpaq" />
+                <data android:mimeType="application/x-zoo" />
+                <data android:mimeType="application/x-alz" />
+                <data android:mimeType="application/x-lzx" />
+                <data android:mimeType="application/x-stuffit" />
+                <data android:mimeType="application/x-sit" />
+                <data android:mimeType="application/x-stuffitx" />
+                <data android:mimeType="application/mac-compactpro" />
+                <data android:mimeType="application/mac-binhex40" />
+                <data android:mimeType="application/x-asar" />
+                <data android:mimeType="application/x-par2" />
+                <data android:mimeType="text/x-uuencode" />
+                <data android:mimeType="application/vnd.ms-tnef" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -72,45 +101,335 @@
                 <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-zip" />
                 <data android:mimeType="application/vnd.rar" />
-                <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/x-rar" />
+                <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/x-tar" />
                 <data android:mimeType="application/x-gtar" />
-                <data android:mimeType="application/x-compressed-tar" />
-                <data android:mimeType="application/x-gzip" />
                 <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-gzip" />
+                <data android:mimeType="application/x-compressed-tar" />
+                <data android:mimeType="application/x-gtar-compressed" />
                 <data android:mimeType="application/x-bzip2" />
                 <data android:mimeType="application/x-bzip" />
+                <data android:mimeType="application/x-bzip2-compressed-tar" />
+                <data android:mimeType="application/x-bzip-compressed-tar" />
+                <data android:mimeType="application/x-bzip1-compressed-tar" />
                 <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/x-xz-compressed-tar" />
                 <data android:mimeType="application/x-lzma" />
+                <data android:mimeType="application/x-lzma-compressed-tar" />
                 <data android:mimeType="application/zstd" />
                 <data android:mimeType="application/x-zstd" />
+                <data android:mimeType="application/x-zstd-compressed-tar" />
                 <data android:mimeType="application/x-lz4" />
+                <data android:mimeType="application/x-lz4-compressed-tar" />
                 <data android:mimeType="application/x-lzip" />
+                <data android:mimeType="application/x-lzip-compressed-tar" />
                 <data android:mimeType="application/x-lzop" />
+                <data android:mimeType="application/x-tzo" />
+                <data android:mimeType="application/x-bzip3" />
+                <data android:mimeType="application/x-bzip3-compressed-tar" />
+                <data android:mimeType="application/x-compress" />
+                <data android:mimeType="application/x-tarz" />
+                <data android:mimeType="application/x-lrzip" />
+                <data android:mimeType="application/x-lrzip-compressed-tar" />
+                <data android:mimeType="application/vnd.ms-cab-compressed" />
+                <data android:mimeType="application/x-cab-compressed" />
+                <data android:mimeType="application/x-arj" />
+                <data android:mimeType="application/x-lha" />
+                <data android:mimeType="application/x-lzh" />
+                <data android:mimeType="application/x-lzh-compressed" />
                 <data android:mimeType="application/x-cpio" />
-                <data android:mimeType="application/x-archive" />
-                <data android:mimeType="application/vnd.debian.binary-package" />
-                <data android:mimeType="application/x-debian-package" />
                 <data android:mimeType="application/x-rpm" />
                 <data android:mimeType="application/x-redhat-package-manager" />
-                <data android:mimeType="application/vnd.ms-cab-compressed" />
-                <data android:mimeType="application/x-arj" />
-                <data android:mimeType="application/x-lzh-compressed" />
-                <data android:mimeType="application/x-lha" />
-                <data android:mimeType="application/x-ace-compressed" />
-                <data android:mimeType="application/x-alz" />
-                <data android:mimeType="application/x-stuffit" />
-                <data android:mimeType="application/x-iso9660-image" />
-                <data android:mimeType="application/x-cd-image" />
-                <data android:mimeType="application/x-apple-diskimage" />
-                <data android:mimeType="application/x-ms-wim" />
+                <data android:mimeType="application/vnd.debian.binary-package" />
+                <data android:mimeType="application/x-debian-package" />
+                <data android:mimeType="application/x-deb" />
+                <data android:mimeType="application/x-archive" />
                 <data android:mimeType="application/x-xar" />
-                <data android:mimeType="application/java-archive" />
-                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-ace" />
+                <data android:mimeType="application/x-ace-compressed" />
+                <data android:mimeType="application/x-zpaq" />
+                <data android:mimeType="application/x-zoo" />
+                <data android:mimeType="application/x-alz" />
+                <data android:mimeType="application/x-lzx" />
+                <data android:mimeType="application/x-stuffit" />
+                <data android:mimeType="application/x-sit" />
+                <data android:mimeType="application/x-stuffitx" />
+                <data android:mimeType="application/mac-compactpro" />
+                <data android:mimeType="application/mac-binhex40" />
+                <data android:mimeType="application/x-asar" />
+                <data android:mimeType="application/x-par2" />
+                <data android:mimeType="text/x-uuencode" />
+                <data android:mimeType="application/vnd.ms-tnef" />
             </intent-filter>
-        </activity>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.pmd" />
+                <data android:pathPattern=".*\\..*\\.pmd" />
+                <data android:pathPattern=".*\\..*\\..*\\.pmd" />
+                <data android:pathPattern=".*\\.xar" />
+                <data android:pathPattern=".*\\..*\\.xar" />
+                <data android:pathPattern=".*\\..*\\..*\\.xar" />
+                <data android:pathPattern=".*\\.cpt" />
+                <data android:pathPattern=".*\\..*\\.cpt" />
+                <data android:pathPattern=".*\\..*\\..*\\.cpt" />
+                <data android:pathPattern=".*\\.hdr" />
+                <data android:pathPattern=".*\\..*\\.hdr" />
+                <data android:pathPattern=".*\\..*\\..*\\.hdr" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Discs" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.efi.iso" />
+                <data android:mimeType="application/x-cd-image" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/x-cue" />
+                <data android:mimeType="application/x-cdrdao-toc" />
+                <data android:mimeType="application/x-discjuggler-cd-image" />
+                <data android:mimeType="application/x-gd-rom-cue" />
+                <data android:mimeType="application/x-mame-chd" />
+                <data android:mimeType="application/x-compressed-iso" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.efi.iso" />
+                <data android:mimeType="application/x-cd-image" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/x-cue" />
+                <data android:mimeType="application/x-cdrdao-toc" />
+                <data android:mimeType="application/x-discjuggler-cd-image" />
+                <data android:mimeType="application/x-gd-rom-cue" />
+                <data android:mimeType="application/x-mame-chd" />
+                <data android:mimeType="application/x-compressed-iso" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.cdr" />
+                <data android:pathPattern=".*\\..*\\.cdr" />
+                <data android:pathPattern=".*\\..*\\..*\\.cdr" />
+                <data android:pathPattern=".*\\.cif" />
+                <data android:pathPattern=".*\\..*\\.cif" />
+                <data android:pathPattern=".*\\..*\\..*\\.cif" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Disks" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/x-ms-wim" />
+                <data android:mimeType="application/x-vhd-disk" />
+                <data android:mimeType="application/x-vhdx-disk" />
+                <data android:mimeType="application/x-vmdk-disk" />
+                <data android:mimeType="application/x-vdi-disk" />
+                <data android:mimeType="application/x-qemu-disk" />
+                <data android:mimeType="application/x-qed-disk" />
+                <data android:mimeType="application/x-apple-diskimage" />
+                <data android:mimeType="application/vnd.efi.img" />
+                <data android:mimeType="application/x-raw-disk-image" />
+                <data android:mimeType="application/vnd.squashfs" />
+                <data android:mimeType="application/x-amiga-disk-format" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-ms-wim" />
+                <data android:mimeType="application/x-vhd-disk" />
+                <data android:mimeType="application/x-vhdx-disk" />
+                <data android:mimeType="application/x-vmdk-disk" />
+                <data android:mimeType="application/x-vdi-disk" />
+                <data android:mimeType="application/x-qemu-disk" />
+                <data android:mimeType="application/x-qed-disk" />
+                <data android:mimeType="application/x-apple-diskimage" />
+                <data android:mimeType="application/vnd.efi.img" />
+                <data android:mimeType="application/x-raw-disk-image" />
+                <data android:mimeType="application/vnd.squashfs" />
+                <data android:mimeType="application/x-amiga-disk-format" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.vhd" />
+                <data android:pathPattern=".*\\..*\\.vhd" />
+                <data android:pathPattern=".*\\..*\\..*\\.vhd" />
+                <data android:pathPattern=".*\\.gpt" />
+                <data android:pathPattern=".*\\..*\\.gpt" />
+                <data android:pathPattern=".*\\..*\\..*\\.gpt" />
+                <data android:pathPattern=".*\\.sfs" />
+                <data android:pathPattern=".*\\..*\\.sfs" />
+                <data android:pathPattern=".*\\..*\\..*\\.sfs" />
+                <data android:pathPattern=".*\\.ext" />
+                <data android:pathPattern=".*\\..*\\.ext" />
+                <data android:pathPattern=".*\\..*\\..*\\.ext" />
+                <data android:pathPattern=".*\\.hdf" />
+                <data android:pathPattern=".*\\..*\\.hdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.hdf" />
+                <data android:pathPattern=".*\\.dms" />
+                <data android:pathPattern=".*\\..*\\.dms" />
+                <data android:pathPattern=".*\\..*\\..*\\.dms" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Consoles" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/x-nintendo-ds-rom" />
+                <data android:mimeType="application/vnd.nintendo.nitro.rom" />
+                <data android:mimeType="application/x-nintendo-3ds-rom" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-nintendo-ds-rom" />
+                <data android:mimeType="application/vnd.nintendo.nitro.rom" />
+                <data android:mimeType="application/x-nintendo-3ds-rom" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Games" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/x-pak" />
+                <data android:mimeType="application/x-doom-wad" />
+                <data android:mimeType="application/x-doom" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-pak" />
+                <data android:mimeType="application/x-doom-wad" />
+                <data android:mimeType="application/x-doom" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.scm" />
+                <data android:pathPattern=".*\\..*\\.scm" />
+                <data android:pathPattern=".*\\..*\\..*\\.scm" />
+                <data android:pathPattern=".*\\.package" />
+                <data android:pathPattern=".*\\..*\\.package" />
+                <data android:pathPattern=".*\\..*\\..*\\.package" />
+                <data android:pathPattern=".*\\.pack" />
+                <data android:pathPattern=".*\\..*\\.pack" />
+                <data android:pathPattern=".*\\..*\\..*\\.pack" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Unknown" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-binary" />
+                <data android:mimeType="binary/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-binary" />
+                <data android:mimeType="binary/octet-stream" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Shared" android:targetActivity=".Main" android:exported="true" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/java-archive" />
+                <data android:mimeType="application/x-java-archive" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/appx" />
+                <data android:mimeType="application/x-xpinstall" />
+                <data android:mimeType="application/vnd.snap" />
+                <data android:mimeType="application/ovf" />
+                <data android:mimeType="application/x-virtualbox-ova" />
+                <data android:mimeType="application/x-msi" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/onenote" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/vnd.ms-outlook" />
+                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="application/mbox" />
+                <data android:mimeType="application/x-mimearchive" />
+                <data android:mimeType="application/vnd.ms-htmlhelp" />
+                <data android:mimeType="application/vnd.adobe.flash.movie" />
+                <data android:mimeType="application/x-shockwave-flash" />
+                <data android:mimeType="video/x-flv" />
+                <data android:mimeType="application/x-sharedlib" />
+                <data android:mimeType="application/wasm" />
+                <data android:mimeType="application/dicom" />
+                <data android:mimeType="application/x-atari-lynx-rom" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/java-archive" />
+                <data android:mimeType="application/x-java-archive" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/appx" />
+                <data android:mimeType="application/x-xpinstall" />
+                <data android:mimeType="application/vnd.snap" />
+                <data android:mimeType="application/ovf" />
+                <data android:mimeType="application/x-virtualbox-ova" />
+                <data android:mimeType="application/x-msi" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/onenote" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/vnd.ms-outlook" />
+                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="application/mbox" />
+                <data android:mimeType="application/x-mimearchive" />
+                <data android:mimeType="application/vnd.ms-htmlhelp" />
+                <data android:mimeType="application/vnd.adobe.flash.movie" />
+                <data android:mimeType="application/x-shockwave-flash" />
+                <data android:mimeType="video/x-flv" />
+                <data android:mimeType="application/x-sharedlib" />
+                <data android:mimeType="application/wasm" />
+                <data android:mimeType="application/dicom" />
+                <data android:mimeType="application/x-atari-lynx-rom" />
+            </intent-filter>
+        </activity-alias>
+        <!-- End of file types -->
         <activity android:name=".Again" android:exported="false" android:process=":again" android:excludeFromRecents="true" android:taskAffinity="io.github.fantasticdave.r7z.again" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider android:name=".Files" android:authorities="io.github.fantasticdave.r7z.files" android:exported="false" android:grantUriPermissions="true" />
     </application>

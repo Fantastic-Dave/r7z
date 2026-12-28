@@ -1,3 +1,4 @@
+//! File associations, each system's own way; on Windows also
 //! Explorer integration through per-user registry keys (no DLL in Explorer),
 //! and collecting the several processes Explorer starts for a selection.
 use std::path::PathBuf;
@@ -226,7 +227,7 @@ mod reg {
         (v, here)
     }
     /// The program that opens this type now: its name, and whether it is r7z.
-    pub fn opener(ext: &str) -> (String, bool) {
+    fn opener(ext: &str) -> (String, bool) {
         let w: Vec<u16> = format!(".{ext}").encode_utf16().chain([0]).collect();
         let ask = |what| {
             let mut b = [0u16; 512];
@@ -240,6 +241,9 @@ mod reg {
         let us = id.starts_with("r7z.") || std::env::current_exe().is_ok_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&ask(ASSOCSTR_EXECUTABLE)));
         (ask(ASSOCSTR_FRIENDLYAPPNAME), us)
     }
+    pub fn openers() -> HashMap<&'static str, (String, bool)> {
+        types::all().map(|t| (t.0, opener(t.0))).collect()
+    }
     /// Windows' page where the person chooses. Older versions of Windows 10
     /// and 11 show the list of all programs instead of r7z's own page.
     pub fn choose() -> io::Result<()> {
@@ -249,8 +253,9 @@ mod reg {
         RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Classes\\*\\shell\\r7z").is_ok()
     }
 }
+/// The right-click menu is for Explorer only.
 #[cfg(not(windows))]
-mod reg {
+mod menu {
     use std::io;
     pub fn register() -> io::Result<()> {
         Err(io::Error::other("the right-click menu is available on Windows only"))
@@ -261,17 +266,35 @@ mod reg {
     pub fn registered() -> bool {
         false
     }
-    pub fn associate(_: &[String]) -> io::Result<()> {
-        Err(io::Error::other("file types can be set on Windows only"))
+    /// Elsewhere r7z makes the choice itself, so nothing is left to confirm.
+    pub fn choose() -> io::Result<()> {
+        Ok(())
+    }
+}
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
+/// Android has the types in the app's manifest; see `droid::parts`.
+#[cfg(target_os = "android")]
+mod phone {
+    pub fn associate(_: &[String]) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
     }
     pub fn associated() -> (Vec<String>, bool) {
         (vec![], true)
     }
-    pub fn opener(_: &str) -> (String, bool) {
-        (String::new(), false)
-    }
-    pub fn choose() -> io::Result<()> {
-        associate(&[])
+    pub fn openers() -> std::collections::HashMap<&'static str, (String, bool)> {
+        Default::default()
     }
 }
+#[cfg(target_os = "linux")]
+pub use linux::*;
+#[cfg(target_os = "macos")]
+pub use mac::*;
+#[cfg(not(windows))]
+pub use menu::*;
+#[cfg(target_os = "android")]
+pub use phone::*;
+#[cfg(windows)]
 pub use reg::*;

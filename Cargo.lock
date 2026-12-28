@@ -2871,6 +2871,7 @@ dependencies = [
  "rfd",
  "trash",
  "windows-sys 0.61.2",
+ "winit",
  "winreg",
  "winresource",
 ]

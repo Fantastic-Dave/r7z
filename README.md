@@ -22,7 +22,7 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 
 ### macOS and Linux
 
-On a Mac, drag r7z to Applications. It is not signed by Apple, so allow it once in System Settings under Privacy & Security. The command line is inside: `sudo ln -s /Applications/r7z.app/Contents/MacOS/r7z /usr/local/bin/r7z`. A double click in Finder does not reach r7z yet: open archives from its window, or drag them onto it.
+On a Mac, drag r7z to Applications. It is not signed by Apple, so allow it once in System Settings under Privacy & Security. The command line is inside: `sudo ln -s /Applications/r7z.app/Contents/MacOS/r7z /usr/local/bin/r7z`. A double click in Finder on a type no other program opens starts r7z; choose the others in its settings.
 
 On Linux, `sudo apt install ./r7z-linux-x64.deb` puts r7z in the menu and offers it for the usual archives. The right-click menu, the choice of file types in r7z's settings, system icons and copying files to and from other programs are for Windows only; so is updating from inside the program, elsewhere it shows the download page.
 
@@ -38,7 +38,15 @@ Once a day, when it starts, `r7zfm` asks GitHub whether there is a newer version
 
 Settings are under the ... button (Ctrl+,): theme, size, start folder, updates, what the Extract and Compress windows start with, Explorer's right-click menu and file types.
 
-**File associations** (Settings > File types) cover every format r7z opens, close to 400 types in six groups. A type that no other program opens goes to r7z at once. For the others r7z signs up as an app that can open them, then opens Windows' Default apps page, where you confirm: Windows does not let a program take a type from another one, and r7z does not try to get round that. There, press "Set default" at the top for all of them, or pick single types; on Windows 10 choose "Set defaults by app", then r7z; on Windows 11 before its April 2023 update, pick r7z from the list of apps. *Shared types* are those Windows and other programs use too, such as docx, pdf, jar, msi and dat. They are never ticked by themselves. `exe`, `dll`, `sys`, `ocx`, `scr` and `efi` are not offered, as Windows needs them for itself; open those inside r7z or from the right-click menu. If r7zfm is moved to another folder, choose the types again.
+**File associations** (Settings > File types) cover every format r7z opens, close to 400 types in six groups.
+
+*Linux:* the package signs r7z up for all but the shared types and teaches the desktop the ones it does not know. In the settings, r7z becomes the default for the types you tick, for your account only: it writes `~/.local/share/applications/r7z.desktop`, `~/.local/share/mime/packages/r7z.xml` and its lines in `~/.config/mimeapps.list`. Unticked, a type goes back to the program it had. Installing programs from deb and rpm files is left to the system unless you tick those. This also works from the unpacked `.tar.gz`; `r7zfm --register-types` and `--unregister-types` do it without the window.
+
+*macOS:* the same, through Launch Services. r7z has to be in Applications. dmg, iso, cdr, toast and img stay with the Mac unless you tick them.
+
+*Android:* a switch for each group sets when Android offers r7z. Shared types are off at first. Rarer types often come without a name for what they are; those are a switch of their own.
+
+*Windows:* A type that no other program opens goes to r7z at once. For the others r7z signs up as an app that can open them, then opens Windows' Default apps page, where you confirm: Windows does not let a program take a type from another one, and r7z does not try to get round that. There, press "Set default" at the top for all of them, or pick single types; on Windows 10 choose "Set defaults by app", then r7z; on Windows 11 before its April 2023 update, pick r7z from the list of apps. *Shared types* are those Windows and other programs use too, such as docx, pdf, jar, msi and dat. They are never ticked by themselves. `exe`, `dll`, `sys`, `ocx`, `scr` and `efi` are not offered, as Windows needs them for itself; open those inside r7z or from the right-click menu. If r7zfm is moved to another folder, choose the types again.
 
 `r7zfm --register` adds the right-click menu and signs up for the usual types, `--unregister` removes both. Only registry keys of the current user are written. On Windows 11 the menu entries are under "Show more options".
 

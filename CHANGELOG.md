@@ -5,6 +5,8 @@
 - For macOS (Apple and Intel chips) and Linux (x64 and ARM) too, with the drives and fonts of those systems
 - For Android 8 and later, with a layout for phones
 - Built and tested by GitHub, on the real systems, from the public source. Windows itself was seen to unpack r7z's cabinets, mount its iso, vhd and vhdx images and open files with it
+- File associations on every system: Settings > File types on Windows, macOS and Linux, and a switch for each group of types on Android
+- On a Mac, a double click in Finder opens archives in r7z; each goes to a tab of the same window
 - What each version brings is now listed here
 
 ## 0.2.1

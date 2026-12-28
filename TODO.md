@@ -12,7 +12,6 @@
 ## Later
 
 - [ ] Android: accents, swiping and suggestions of the keyboard; sharing files to other apps
-- [ ] macOS: open archives with a double click in Finder
 - [ ] macOS and Linux: copy and paste files with other programs, system icons, a Flatpak or AppImage
 - [ ] wim with LZX and LZMS, which are smaller than XPRESS
 - [ ] Updating archives in several volumes

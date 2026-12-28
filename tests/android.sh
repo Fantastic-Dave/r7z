@@ -45,11 +45,15 @@ fi
 mkdir "$T/in"; seq 100000 > "$T/in/numbers.txt"; head -c 2000000 /dev/urandom > "$T/in/noise.bin"; "$R" a "$T/test.7z" "$T/in/." > /dev/null; cp "$T/test.7z" "$T/shared.7z"
 adb push "$T/test.7z" $D/ > /dev/null; adb push "$T/shared.7z" $D/ > /dev/null
 pic 2-home 5; alive "shows the start page"
+# What Android would ask r7z to open: not the types that belong to other apps, unless they are turned on.
+offers() { adb shell cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.DEFAULT -t "$1" -d "content://some.app/$2" | grep -q "$I/"; }
+for t in "application/zip 7" "application/vnd.rar 7" "application/x-7z-compressed 7" "application/x-iso9660-image 7" "application/octet-stream 7" "image/x-coreldraw some.disc.cdr"; do offers $t || die "is not offered for $t"; done
+for t in "application/java-archive 7" "application/pdf 7" "image/png 7"; do ! offers $t || die "is offered for $t"; done; say "is offered for its own types only"
 # From another app, the way a mail program or a browser does it
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/shared.7z > /dev/null; adb shell cmd media.scan_file $D/shared.7z > /dev/null 2>&1 || true; sleep 4
 U=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_data LIKE '%/shared.7z'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
 [ -n "$U" ] || die "no address for the file"
-adb shell am start -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Main > /dev/null
+adb shell am start -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Archives > /dev/null
 pic 3-shared 5; alive "takes a file from another app"
 # Unpack it: the first button below the files
 N=$(adb shell dumpsys window | sed -n 's/.*type=navigationBars.*frame=\[0,\([0-9]*\)\].*/\1/p' | head -1); [ -n "$N" ] || N=$((H - 48 * S / 160))

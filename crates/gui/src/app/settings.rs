@@ -296,10 +296,39 @@ impl App {
         });
     }
     fn file_types(&mut self, ui: &mut Ui, s: &mut Settings) {
-        if !cfg!(windows) {
-            ui.label("On this system, file types are set in the desktop's own settings.");
-            return;
+        #[cfg(target_os = "android")]
+        return self.parts(ui, s);
+        #[cfg(not(target_os = "android"))]
+        self.list_types(ui, s)
+    }
+    /// Android asks which app to use. Here is what it may ask for.
+    #[cfg(target_os = "android")]
+    fn parts(&mut self, ui: &mut Ui, s: &mut Settings) {
+        ui.add(Label::new("Offer r7z when another app opens or shares these files. Android then asks which app to use: pick r7z, and Always if it lets you.").wrap());
+        ui.add_space(6.0);
+        let id = Id::unique("parts");
+        // Asking Android at every frame would be a waste.
+        let mut on = ui.ctx().data(|d| d.get_temp::<Vec<bool>>(id)).unwrap_or_else(crate::droid::parts);
+        for (i, (_, name, _)) in crate::kinds::PARTS.iter().enumerate() {
+            let about = match types::groups().iter().find(|g| g.name == *name) {
+                Some(g) if g.shared => "Types that other apps use too, such as jar, apk, docx, pdf and epub".into(),
+                Some(g) => format!("{} types: {} and others", g.types.len(), g.types.iter().take(5).map(|t| t.0).collect::<Vec<_>>().join(", ")),
+                None => "Many apps hand over rarer formats without saying what they are".into(),
+            };
+            card(ui, name, &about, |ui| {
+                if switch(ui, name, &mut on[i]) {
+                    s.said.clear();
+                    if let Err(e) = crate::droid::set_part(i, on[i]) {
+                        s.said = format!("That did not work: {e}");
+                        on = crate::droid::parts();
+                    }
+                }
+            });
         }
+        ui.ctx().data_mut(|d| d.insert_temp(id, on));
+    }
+    #[cfg(not(target_os = "android"))]
+    fn list_types(&mut self, ui: &mut Ui, s: &mut Settings) {
         if self.dlg.is_none() {
             // Back from the window below, or just arrived.
             if ui.ctx().data_mut(|d| std::mem::take(d.get_temp_mut_or_default::<bool>(Id::unique("types changed")))) {
@@ -308,12 +337,18 @@ impl App {
             }
         }
         let n = s.types;
-        let about = if s.old { "Set up for another copy of r7z. Choose again to use this one".into() } else if n == 0 { "r7z is not offered for any file type yet".into() } else { format!("r7z is offered for {n} file types") };
+        let word = if cfg!(windows) { "is offered for" } else { "opens" };
+        let about = if s.old { "Set up for another copy of r7z. Choose again to use this one".into() } else if n == 0 { "No file types chosen yet".into() } else { format!("r7z {word} {n} file types") };
         card(ui, "File associations", &about, |ui| {
             if ui.add_sized([150.0, 32.0], Button::new("Choose file types...")).clicked() {
                 self.dlg = Some(Dlg::Types(Types::new()));
             }
         });
+        if !cfg!(windows) {
+            ui.add_space(4.0);
+            ui.add(Label::new(RichText::new(if cfg!(target_os = "macos") { "This is for your account only. A type goes back to another program when you untick it here, or with Get Info > Open with > Change All in Finder." } else { "This is for your account only. A type goes back to the program it had before when you untick it here, or in your desktop's own settings." }).weak()).wrap());
+            return;
+        }
         card(ui, "Default apps in Windows", "Where Windows keeps the program that opens each type", |ui| {
             if ui.add_enabled(n > 0, Button::new("Open").min_size(vec2(150.0, 32.0))).clicked() {
                 if let Err(e) = shell::choose() {
@@ -333,7 +368,7 @@ pub struct Types {
     on: BTreeSet<&'static str>,
     was: BTreeSet<&'static str>,
     now: Openers,
-    /// Asking Windows about hundreds of types takes a moment.
+    /// Asking the system about hundreds of types takes a moment.
     coming: Option<std::sync::mpsc::Receiver<Openers>>,
     asked: f64,
     find: String,
@@ -360,7 +395,7 @@ impl Types {
             let (tx, rx) = std::sync::mpsc::channel();
             let c = ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(types::all().map(|t| (t.0, shell::opener(t.0))).collect());
+                let _ = tx.send(shell::openers());
                 c.request_repaint();
             });
             self.coming = Some(rx);
@@ -392,7 +427,7 @@ impl Types {
         let list: Vec<_> = types::groups().iter().enumerate().filter(|(i, _)| !f.is_empty() || *i == self.group).flat_map(|(_, g)| &g.types).filter(|t| f.is_empty() || t.0.contains(&f) || t.1.to_lowercase().contains(&f)).collect();
         let shared = f.is_empty() && types::groups()[self.group].shared;
         if shared {
-            ui.add(Label::new(RichText::new("Windows or other programs use these too. Tick one only if r7z should open it instead of them.").color(p.dim)).wrap());
+            ui.add(Label::new(RichText::new(if cfg!(windows) { "Windows or other programs use these too. Tick one only if r7z should open it instead of them." } else { "Other programs use these too. Tick one only if r7z should open it instead of them." }).color(p.dim)).wrap());
         }
         let tall = (ctx.content_rect().height() - 360.0).clamp(90.0, 380.0);
         Frame::NONE.stroke(Stroke::new(1.0, p.line)).corner_radius(4).inner_margin(Margin::same(4)).show(ui, |ui| {
@@ -448,16 +483,18 @@ impl Types {
             ui.weak(format!("{} of {}", self.on.len(), types::all().count()));
         });
         ui.add_space(2.0);
-        ui.add(Label::new(if self.said.is_empty() { "Types without a program open with r7z at once. For the others Windows shows its page for r7z next, where you confirm." } else { &self.said }).wrap());
-        let (y, n) = buttons(ui, if self.on.is_empty() { "Remove" } else { "Continue" }, if self.done { "Close" } else { "Cancel" });
+        ui.add(Label::new(if !self.said.is_empty() { &*self.said } else if !cfg!(windows) { "The ticked types will open with r7z in your account." } else { "Types without a program open with r7z at once. For the others Windows shows its page for r7z next, where you confirm." }).wrap());
+        let (y, n) = buttons(ui, if self.on.is_empty() { "Remove" } else if cfg!(windows) { "Continue" } else { "Apply" }, if self.done { "Close" } else { "Cancel" });
         if y {
             let v: Vec<String> = self.on.iter().map(|t| t.to_string()).collect();
             let r = if self.on != self.was || !shell::associated().1 { shell::associate(&v) } else { Ok(()) };
-            let rest = self.on.iter().filter(|t| !shell::opener(t).1).count();
+            self.now = shell::openers();
+            let rest = self.on.iter().filter(|t| !self.now.get(*t).is_some_and(|o| o.1)).count();
             self.said = match r.and_then(|_| if rest == 0 { Ok(()) } else { shell::choose() }) {
                 Err(e) => format!("That did not work: {e}"),
-                Ok(()) if v.is_empty() => "r7z is no longer offered for any type.".into(),
+                Ok(()) if v.is_empty() => "r7z is no longer set for any type.".into(),
                 Ok(()) if rest == 0 => "Done: all of these types open with r7z.".into(),
+                Ok(()) if !cfg!(windows) => format!("{} types open with r7z now. The system kept another program for the other {rest}, as the list shows.", self.on.len() - rest),
                 Ok(()) => format!("{} types open with r7z now. The other {rest} belong to another program: on Windows' page, press Set default at the top (Set defaults by app on Windows 10), or pick r7z for single types. This list follows along.", self.on.len() - rest),
             };
             self.was = self.on.clone();

@@ -27,8 +27,10 @@ cat > "$C/Info.plist" <<P
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>
+$("$S/r7zfm" --print-mac-types)
 </dict></plist>
 P
+plutil -lint "$C/Info.plist"
 # Signed by nobody in particular, which Apple's chips ask for at the least.
 for p in r7z r7z-sfx; do codesign --force -s - "$C/MacOS/$p"; done
 codesign --force -s - "$W/disk/r7z.app"; codesign --verify --deep --strict "$W/disk/r7z.app"
