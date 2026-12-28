@@ -57,52 +57,10 @@ pub fn collect(verb: &str, files: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
     Some(all)
 }
 
-/// What can be associated: extensions with the names Explorer shows for them.
-/// Types that belong to other programs (documents, programs, phone apps) are
-/// not offered.
-pub const TYPES: &[(&str, &[(&str, &str)])] = &[
-    (
-        "Archives",
-        &[
-            ("7z", "7z archive"), ("zip", "ZIP archive"), ("zipx", "ZIP archive"), ("rar", "RAR archive"), ("001", "Split archive"), ("tar", "TAR archive"), ("gz", "GZip archive"), ("tgz", "TAR.GZ archive"), ("bz2", "BZip2 archive"), ("tbz2", "TAR.BZ2 archive"),
-            ("xz", "XZ archive"), ("txz", "TAR.XZ archive"), ("lzma", "LZMA archive"), ("zst", "Zstandard archive"), ("tzst", "TAR.ZST archive"), ("lz4", "LZ4 archive"), ("br", "Brotli archive"), ("lz", "LZip archive"), ("bz3", "BZip3 archive"), ("sz", "Snappy archive"),
-            ("cab", "Cabinet archive"), ("arj", "ARJ archive"), ("lzh", "LZH archive"), ("lha", "LHA archive"), ("z", "Compress archive"), ("cpio", "CPIO archive"), ("rpm", "RPM package"), ("deb", "Debian package"), ("xar", "XAR archive"), ("uha", "UHA archive"),
-            ("ace", "ACE archive"), ("arc", "ARC archive"), ("zoo", "ZOO archive"), ("zpaq", "ZPAQ archive"), ("alz", "ALZip archive"), ("egg", "EGG archive"), ("sit", "StuffIt archive"), ("sitx", "StuffIt X archive"), ("cpt", "Compact Pro archive"), ("hqx", "BinHex file"),
-            ("lzx", "LZX archive"), ("lzo", "LZOP archive"), ("lrz", "Lrzip archive"), ("par2", "PAR2 recovery data"), ("warc", "Web archive"),
-        ],
-    ),
-    (
-        "Disc images",
-        &[
-            ("iso", "Disc image"), ("bin", "Raw disc image"), ("cue", "Disc cue sheet"), ("mdf", "Alcohol disc image"), ("mds", "Alcohol disc image"), ("nrg", "Nero disc image"), ("ccd", "CloneCD image"), ("cdi", "DiscJuggler image"), ("gdi", "Dreamcast image"), ("chd", "CHD image"),
-            ("cso", "Compressed ISO"), ("zso", "Compressed ISO"), ("dax", "Compressed ISO"), ("isz", "Compressed ISO"), ("ecm", "ECM image"), ("daa", "PowerISO image"), ("gbi", "gBurner image"), ("uif", "MagicISO image"), ("cif", "Easy CD Creator image"), ("c2d", "WinOnCD image"),
-            ("b5t", "BlindWrite image"), ("b6t", "BlindWrite image"), ("toast", "Toast image"), ("udf", "UDF image"), ("rvz", "GameCube or Wii image"), ("wia", "Wii image"), ("wbfs", "Wii image"), ("gcz", "GameCube image"), ("gcm", "GameCube image"), ("wux", "Wii U image"), ("xiso", "Xbox image"),
-        ],
-    ),
-    (
-        "Disks",
-        &[
-            ("wim", "Windows image"), ("esd", "Windows image"), ("swm", "Split Windows image"), ("vhd", "Virtual disk"), ("vhdx", "Virtual disk"), ("vmdk", "VMware disk"), ("vdi", "VirtualBox disk"), ("qcow2", "QEMU disk"), ("dmg", "Mac disk image"), ("img", "Disk image"), ("squashfs", "SquashFS image"), ("btrfs", "Btrfs image"), ("xfs", "XFS image"),
-            ("e01", "EnCase image"), ("ima", "Floppy image"), ("imd", "Floppy image"), ("d88", "Floppy image"), ("adf", "Amiga disk"), ("hdf", "Amiga disk"), ("dms", "Amiga disk"), ("luks", "Encrypted disk"),
-        ],
-    ),
-    (
-        "Games",
-        &[
-            ("pak", "Game archive"), ("vpk", "Source engine archive"), ("bsa", "Bethesda archive"), ("ba2", "Bethesda archive"), ("rpf", "Rockstar archive"), ("mpq", "Blizzard archive"), ("mix", "Command & Conquer archive"), ("big", "Command & Conquer archive"), ("meg", "Petroglyph archive"), ("wad", "WAD archive"), ("grp", "Build engine archive"), ("pck", "Godot archive"), ("utoc", "Unreal archive"),
-            ("bundle", "Game bundle"), ("unity3d", "Unity bundle"), ("assets", "Unity assets"), ("rpa", "Ren'Py archive"), ("rgssad", "RPG Maker archive"), ("rgss2a", "RPG Maker archive"), ("rgss3a", "RPG Maker archive"), ("cpk", "CRI archive"), ("xp3", "Kirikiri archive"), ("package", "Sims package"),
-            ("psarc", "PlayStation archive"), ("sarc", "Nintendo archive"), ("szs", "Nintendo archive"), ("narc", "Nintendo DS archive"), ("nds", "Nintendo DS game"), ("dcx", "FromSoftware archive"), ("mca", "Minecraft region"), ("nsp", "Switch package"), ("xci", "Switch card"), ("cia", "3DS package"), ("3ds", "3DS game"), ("pbp", "PSP package"),
-        ],
-    ),
-];
-/// More that a double click opens inside r7z.
-pub const MORE: &[&str] = &["apk", "appx", "archive", "asar", "chm", "ciso", "crx", "eml", "ha", "hdr", "hyp", "ipa", "j", "jar", "liz", "lsv", "lz5", "mar", "mbox", "mht", "mhtml", "msi", "ova", "pit", "pkg", "rz", "sc2map", "sc2replay", "sea", "simg", "sqz", "taz", "tlz4", "uc2", "ucas", "uu", "uue", "w3m", "w3x", "xpi", "xxe", "yenc"];
-/// Ticked at first.
-pub const USUAL: &[&str] = &["7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "lzma", "zst", "tzst", "lz4", "cab", "arj", "lzh", "lha", "z", "wim", "uha", "ace", "arc", "zpaq"];
-
 #[cfg(windows)]
 mod reg {
-    use super::TYPES;
+    use crate::types;
+    use std::collections::{HashMap, HashSet};
     use std::io;
     use winreg::enums::*;
     use winreg::RegKey;
@@ -114,7 +72,7 @@ mod reg {
     pub fn register() -> io::Result<()> {
         let exe = std::env::current_exe()?.display().to_string();
         // Explorer evaluates this for every file, so only the usual types.
-        const COMMON: [&str; 28] = ["7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "lz4", "cab", "iso", "wim", "jar", "deb", "rpm", "arj", "lzh", "vhd", "vhdx", "uha", "ace", "zpaq", "sit", "cue", "chd"];
+        const COMMON: &[&str] = &["tbz2", "tzst", "lzma", "br", "lha", "z", "arc", "sitx", "vmdk", "qcow2", "img", "nrg", "mdf", "rpf", "pak", "bsa", "ba2", "mpq", "cso", "rvz", "7z", "zip", "rar", "001", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "lz4", "cab", "iso", "wim", "jar", "deb", "rpm", "arj", "lzh", "vhd", "vhdx", "uha", "ace", "zpaq", "sit", "cue", "chd"];
         let arcs = COMMON.iter().map(|e| format!("System.FileExtension:=\".{e}\"")).collect::<Vec<_>>().join(" OR ");
         let menu: [(&str, &str, bool); 9] = [
             ("--open", "Open archive", true),
@@ -170,36 +128,49 @@ mod reg {
     /// Tells Windows which types r7z can open, the way Windows 10 and 11 want
     /// it: listed under RegisteredApplications for this user. Which program
     /// opens a type stays the choice of the person, made in Windows' settings.
+    ///
+    /// A type nobody else opens gets r7z as its default right away, as any
+    /// installer may do; a choice made in Windows' settings always goes first.
     pub fn associate(types: &[String]) -> io::Result<()> {
         let u = RegKey::predef(HKEY_CURRENT_USER);
+        let classes = u.create_subkey("Software\\Classes")?.0;
         let exe = std::env::current_exe()?.display().to_string();
         let open = format!("\"{exe}\" \"%1\"");
-        drop_key("Software\\Classes\\r7z.Archive")?; // of earlier versions
-        drop_key(CAPS)?;
-        for (e, name) in TYPES.iter().flat_map(|g| g.1) {
-            let id = format!("r7z.{e}");
-            let with = format!("Software\\Classes\\.{e}\\OpenWithProgids");
-            if !types.iter().any(|t| t == e) {
-                drop_key(&format!("Software\\Classes\\{id}"))?;
-                if let Ok(k) = u.open_subkey_with_flags(&with, KEY_SET_VALUE) {
-                    let _ = k.delete_value(&id);
-                    let _ = k.delete_value("r7z.Archive");
-                    drop(k);
-                    drop_empty(&with);
-                    drop_empty(&format!("Software\\Classes\\.{e}"));
-                }
-                continue;
+        // Asked before anything is written, which would change the answers.
+        let free: HashSet<&str> = types.iter().map(|t| &**t).filter(|t| unowned(t)).collect();
+        // Whatever is there from before, of any version.
+        let old: HashSet<String> = classes.enum_keys().flatten().filter_map(|k| k.strip_prefix("r7z.").map(String::from)).collect();
+        for e in old.iter().filter(|e| !types.contains(e)) {
+            drop_key(&format!("Software\\Classes\\r7z.{e}"))?;
+            let ext = format!("Software\\Classes\\.{e}");
+            if let Ok(k) = u.open_subkey_with_flags(format!("{ext}\\OpenWithProgids"), KEY_SET_VALUE) {
+                let _ = k.delete_value(format!("r7z.{e}"));
             }
-            set(&id, "", name)?;
-            set(&id, "FriendlyTypeName", name)?;
-            set(&format!("{id}\\DefaultIcon"), "", &format!("\"{exe}\",0"))?;
-            set(&format!("{id}\\Application"), "ApplicationName", "r7z")?;
-            set(&format!("{id}\\Application"), "ApplicationDescription", "Opens and makes archives")?;
-            set(&format!("{id}\\Application"), "ApplicationIcon", &format!("{exe},0"))?;
-            set(&format!("{id}\\shell\\open\\command"), "", &open)?;
-            let k = u.create_subkey(&with)?.0;
-            k.set_value(&id, &"")?;
-            let _ = k.delete_value("r7z.Archive");
+            clear_default(&u, e);
+            drop_empty(&format!("{ext}\\OpenWithProgids"));
+            drop_empty(&ext);
+        }
+        drop_key(CAPS)?;
+        let names: HashMap<&str, &str> = types::all().copied().collect();
+        for e in types {
+            let name = names.get(&**e).copied().unwrap_or("Archive");
+            let id = format!("r7z.{e}");
+            let k = classes.create_subkey(&id)?.0;
+            k.set_value("", &name)?;
+            k.set_value("FriendlyTypeName", &name)?;
+            k.create_subkey("DefaultIcon")?.0.set_value("", &format!("\"{exe}\",0"))?;
+            k.create_subkey("shell\\open\\command")?.0.set_value("", &open)?;
+            let a = k.create_subkey("Application")?.0;
+            a.set_value("ApplicationName", &"r7z")?;
+            a.set_value("ApplicationDescription", &"Opens and makes archives")?;
+            a.set_value("ApplicationIcon", &format!("{exe},0"))?;
+            let x = classes.create_subkey(format!(".{e}"))?.0;
+            x.create_subkey("OpenWithProgids")?.0.set_value(&id, &"")?;
+            if free.contains(&**e) {
+                x.set_value("", &id)?;
+            } else {
+                clear_default(&u, e);
+            }
         }
         // The program itself, as "Open with" lists it.
         let app = "Applications\\r7zfm.exe";
@@ -212,6 +183,7 @@ mod reg {
         } else {
             set(app, "FriendlyAppName", "r7z")?;
             set(&format!("{app}\\shell\\open\\command"), "", &open)?;
+            let sup = classes.create_subkey(format!("{app}\\SupportedTypes"))?.0;
             let caps = u.create_subkey(CAPS)?.0;
             caps.set_value("ApplicationName", &"r7z")?;
             caps.set_value("ApplicationDescription", &"Opens, tests and makes archives, disc images and game files")?;
@@ -219,12 +191,30 @@ mod reg {
             let f = caps.create_subkey("FileAssociations")?.0;
             for t in types {
                 f.set_value(format!(".{t}"), &format!("r7z.{t}"))?;
-                set(&format!("{app}\\SupportedTypes"), &format!(".{t}"), "")?;
+                sup.set_value(format!(".{t}"), &"")?;
             }
             u.create_subkey("Software\\RegisteredApplications")?.0.set_value("r7z", &CAPS)?;
         }
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
         Ok(())
+    }
+    /// Whether no other program opens this type, now or by an older rule.
+    fn unowned(ext: &str) -> bool {
+        // Looked up for this user and for everybody: the merged view shows only one.
+        let taken = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|h| {
+            let v: String = RegKey::predef(*h).open_subkey(format!("Software\\Classes\\.{ext}")).and_then(|k| k.get_value("")).unwrap_or_default();
+            !v.is_empty() && !v.starts_with("r7z.")
+        });
+        let (who, us) = opener(ext);
+        !taken && (who.is_empty() || us)
+    }
+    /// Takes back the default of a type if it is r7z's.
+    fn clear_default(u: &RegKey, ext: &str) {
+        if let Ok(k) = u.open_subkey_with_flags(format!("Software\\Classes\\.{ext}"), KEY_READ | KEY_SET_VALUE) {
+            if k.get_value::<String, _>("").is_ok_and(|v| v.starts_with("r7z.")) {
+                let _ = k.delete_value("");
+            }
+        }
     }
     /// The types offered to Windows, and whether they lead to this program.
     pub fn associated() -> (Vec<String>, bool) {

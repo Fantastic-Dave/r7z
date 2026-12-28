@@ -308,59 +308,79 @@ impl App {
             }
         });
         ui.add_space(4.0);
-        ui.weak("Windows 10 and 11 let only you change which program opens a file, in their own settings. r7z signs up for the types you choose, then takes you there to confirm.");
+        ui.weak("Types that no program opens yet go to r7z at once. For the rest, Windows 10 and 11 let only you change the program, in their own settings: r7z signs up for the types you choose, then takes you there to confirm.");
     }
 }
 
+/// What opens each type now: its name, and whether that is r7z.
+type Openers = HashMap<&'static str, (String, bool)>;
 /// The window with the list of file types.
 pub struct Types {
     on: BTreeSet<&'static str>,
     was: BTreeSet<&'static str>,
-    /// What opens each type now: its name, and whether that is r7z.
-    now: std::collections::HashMap<&'static str, (String, bool)>,
+    now: Openers,
+    /// Asking Windows about hundreds of types takes a moment.
+    coming: Option<std::sync::mpsc::Receiver<Openers>>,
     asked: f64,
     find: String,
     group: usize,
     done: bool,
     said: String,
 }
-fn all_types() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    shell::TYPES.iter().flat_map(|g| g.1)
-}
 impl Types {
     pub fn new() -> Types {
-        let (have, _) = shell::associated();
-        let was: BTreeSet<_> = all_types().map(|t| t.0).filter(|t| have.iter().any(|h| h == t)).collect();
-        let on = if was.is_empty() { shell::USUAL.iter().copied().collect() } else { was.clone() };
-        Types { on, was, now: Default::default(), asked: -10.0, find: String::new(), group: 0, done: false, said: String::new() }
+        let have: std::collections::HashSet<String> = shell::associated().0.into_iter().collect();
+        let was: BTreeSet<_> = types::all().map(|t| t.0).filter(|t| have.contains(*t)).collect();
+        let on = if was.is_empty() { types::usual().collect() } else { was.clone() };
+        Types { on, was, now: Default::default(), coming: None, asked: -10.0, find: String::new(), group: 0, done: false, said: String::new() }
+    }
+    fn ask(&mut self, ctx: &Context) {
+        if let Some(r) = self.coming.as_ref().and_then(|c| c.try_recv().ok()) {
+            self.now = r;
+            self.coming = None;
+        }
+        // Again now and then: the answer changes in Windows' settings.
+        let time = ctx.input(|i| i.time);
+        if self.coming.is_none() && time - self.asked > 3.0 {
+            self.asked = time;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let c = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(types::all().map(|t| (t.0, shell::opener(t.0))).collect());
+                c.request_repaint();
+            });
+            self.coming = Some(rx);
+        }
+        ctx.request_repaint_after(Duration::from_secs(3));
     }
     /// Draws it, and says whether it is finished with.
     pub fn show(&mut self, ui: &mut Ui) -> bool {
         let ctx = ui.ctx().clone();
         let p = of(ui);
-        let time = ctx.input(|i| i.time);
-        // Asked again now and then: the answer changes in Windows' settings.
-        if time - self.asked > 3.0 {
-            self.asked = time;
-            self.now = all_types().map(|t| (t.0, shell::opener(t.0))).collect();
-        }
-        ctx.request_repaint_after(Duration::from_secs(3));
-        ui.set_width(600.0_f32.min(ctx.content_rect().width() - 50.0));
+        self.ask(&ctx);
+        ui.set_width(640.0_f32.min(ctx.content_rect().width() - 50.0));
         ui.heading("File associations");
-        ui.label("Tick the types r7z should be able to open.");
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            for (i, g) in shell::TYPES.iter().enumerate() {
-                if ui.selectable_label(self.group == i && self.find.is_empty(), g.0).clicked() {
+            ui.label("Tick the types r7z should open.");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add(edit(&mut self.find).hint_text("Find a type").desired_width(160.0)));
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (i, g) in types::groups().iter().enumerate() {
+                let n = g.types.iter().filter(|t| self.on.contains(t.0)).count();
+                if ui.selectable_label(self.group == i && self.find.is_empty(), format!("{} ({n}/{})", g.name, g.types.len())).clicked() {
                     self.group = i;
                     self.find.clear();
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add(edit(&mut self.find).hint_text("Find a type").desired_width(150.0)));
         });
         let f = self.find.trim().trim_start_matches('.').to_lowercase();
-        let list: Vec<_> = shell::TYPES.iter().enumerate().filter(|(i, _)| !f.is_empty() || *i == self.group).flat_map(|(_, g)| g.1).filter(|t| f.is_empty() || t.0.contains(&f) || t.1.to_lowercase().contains(&f)).collect();
-        let tall = (ctx.content_rect().height() - 330.0).clamp(90.0, 380.0);
+        let list: Vec<_> = types::groups().iter().enumerate().filter(|(i, _)| !f.is_empty() || *i == self.group).flat_map(|(_, g)| &g.types).filter(|t| f.is_empty() || t.0.contains(&f) || t.1.to_lowercase().contains(&f)).collect();
+        let shared = f.is_empty() && types::groups()[self.group].shared;
+        if shared {
+            ui.add(Label::new(RichText::new("Windows or other programs use these too. Tick one only if r7z should open it instead of them.").color(p.dim)).wrap());
+        }
+        let tall = (ctx.content_rect().height() - 360.0).clamp(90.0, 380.0);
         Frame::NONE.stroke(Stroke::new(1.0, p.line)).corner_radius(4).inner_margin(Margin::same(4)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ScrollArea::vertical().id_salt((self.group, f.is_empty())).max_height(tall).min_scrolled_height(tall).auto_shrink(false).show_rows(ui, 30.0, list.len(), |ui, rows| {
@@ -379,15 +399,14 @@ impl Types {
                         if on { self.on.insert(t.0) } else { self.on.remove(t.0) };
                         self.done = false;
                     }
-                    write(ui, Rect::from_min_max(pos2(r.left() + 115.0, r.top()), pos2(r.left() + 320.0, r.bottom())), t.1, font(13.0), p.ink, Align::Min);
-                    let e = (String::new(), false);
-                    let (n, us) = self.now.get(t.0).unwrap_or(&e);
-                    let q = Rect::from_min_max(pos2(r.left() + 330.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
-                    match (us, n.is_empty()) {
-                        (true, _) => write(ui, q, "Opens with r7z", font(12.5), p.accent, Align::Min),
-                        (_, true) => write(ui, q, "No program chosen", font(12.5), p.off, Align::Min),
-                        _ => write(ui, q, &format!("Opens with {n}"), font(12.5), p.dim, Align::Min),
-                    };
+                    write(ui, Rect::from_min_max(pos2(r.left() + 125.0, r.top()), pos2(r.left() + 335.0, r.bottom())), t.1, font(13.0), p.ink, Align::Min);
+                    let q = Rect::from_min_max(pos2(r.left() + 345.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
+                    match self.now.get(t.0) {
+                        None => {}
+                        Some((_, true)) => drop(write(ui, q, "Opens with r7z", font(12.5), p.accent, Align::Min)),
+                        Some((n, _)) if n.is_empty() => drop(write(ui, q, "No program chosen", font(12.5), p.off, Align::Min)),
+                        Some((n, _)) => drop(write(ui, q, &format!("Opens with {n}"), font(12.5), p.dim, Align::Min)),
+                    }
                 }
                 if list.is_empty() {
                     ui.weak("No such type here");
@@ -395,30 +414,37 @@ impl Types {
             });
         });
         ui.horizontal(|ui| {
-            if ui.button("Select all").clicked() {
+            if ui.button("Tick these").clicked() {
                 self.on.extend(list.iter().map(|t| t.0));
                 self.done = false;
             }
-            if ui.button("Select none").clicked() {
+            if ui.button("Untick these").clicked() {
                 list.iter().for_each(|t| drop(self.on.remove(t.0)));
                 self.done = false;
             }
-            if ui.button("Usual types").clicked() {
-                self.on = shell::USUAL.iter().copied().collect();
+            ui.separator();
+            if ui.button("All but shared types").clicked() {
+                self.on.extend(types::usual());
                 self.done = false;
             }
-            ui.weak(format!("{} selected", self.on.len()));
+            if ui.button("None").clicked() {
+                self.on.clear();
+                self.done = false;
+            }
+            ui.weak(format!("{} of {}", self.on.len(), types::all().count()));
         });
         ui.add_space(2.0);
-        ui.add(Label::new(if self.said.is_empty() { "Next, Windows shows its page for r7z, where you confirm: click a type there and pick r7z. On Windows 10, first press Set defaults by app." } else { &self.said }).wrap());
+        ui.add(Label::new(if self.said.is_empty() { "Types without a program open with r7z at once. For the others Windows shows its page for r7z next, where you confirm." } else { &self.said }).wrap());
         let (y, n) = buttons(ui, if self.on.is_empty() { "Remove" } else { "Continue" }, if self.done { "Close" } else { "Cancel" });
         if y {
             let v: Vec<String> = self.on.iter().map(|t| t.to_string()).collect();
             let r = if self.on != self.was || !shell::associated().1 { shell::associate(&v) } else { Ok(()) };
-            self.said = match r.and_then(|_| if v.is_empty() { Ok(()) } else { shell::choose() }) {
+            let rest = self.on.iter().filter(|t| !shell::opener(t).1).count();
+            self.said = match r.and_then(|_| if rest == 0 { Ok(()) } else { shell::choose() }) {
                 Err(e) => format!("That did not work: {e}"),
                 Ok(()) if v.is_empty() => "r7z is no longer offered for any type.".into(),
-                Ok(()) => "In Windows' settings, choose r7z for these types. This list follows along.".into(),
+                Ok(()) if rest == 0 => "Done: all of these types open with r7z.".into(),
+                Ok(()) => format!("{} types open with r7z now. The other {rest} belong to another program: on Windows' page, press Set default at the top (Set defaults by app on Windows 10), or pick r7z for single types. This list follows along.", self.on.len() - rest),
             };
             self.was = self.on.clone();
             self.done = true;

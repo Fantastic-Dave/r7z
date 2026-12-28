@@ -8,6 +8,7 @@ mod news;
 mod ops;
 mod shell;
 mod sys;
+mod types;
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -26,16 +27,18 @@ fn main() -> eframe::Result {
         "--register" | "--unregister" | "--register-menu" | "--unregister-menu" | "--register-types" | "--unregister-types" => {
             let on = verb.starts_with("--r");
             let menu = || if on { shell::register() } else { shell::unregister() };
-            let types = || {
+            let kinds = || {
                 // Types chosen before stay as they are.
                 let had = shell::associated().0;
-                let v = if !on { vec![] } else if had.is_empty() { shell::USUAL.iter().map(|t| t.to_string()).collect() } else { had };
+                // The first choice of older versions was nobody's own.
+                let plain = had.is_empty() || had.len() == types::OLD.len() && had.iter().all(|t| types::OLD.contains(&&**t));
+                let v = if !on { vec![] } else if plain { types::usual().map(String::from).collect() } else { had };
                 shell::associate(&v)
             };
             let r = match verb.rsplit('-').next() {
                 Some("menu") => menu(),
-                Some("types") => types(),
-                _ => menu().and_then(|_| types()),
+                Some("types") => kinds(),
+                _ => menu().and_then(|_| kinds()),
             };
             if let Err(e) = &r {
                 eprintln!("{e}");

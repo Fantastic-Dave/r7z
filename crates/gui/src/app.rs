@@ -3,7 +3,7 @@ use crate::icons::{self, Ic};
 use crate::look;
 use crate::jobs::*;
 use crate::ops::{self, group, human, AddOpts};
-use crate::{news, shell, sys};
+use crate::{news, shell, sys, types};
 mod news_ui;
 mod settings;
 mod view;
@@ -1701,8 +1701,7 @@ fn is_arc(n: &str) -> bool {
         return true;
     }
     n.rsplit_once('.').map_or(false, |x| {
-        let e = x.1.to_ascii_lowercase();
-        shell::MORE.contains(&&*e) || shell::TYPES.iter().any(|g| g.1.iter().any(|t| t.0 == e))
+        types::opens(&x.1.to_ascii_lowercase())
     })
 }
 fn runs_code(n: &str) -> bool {
