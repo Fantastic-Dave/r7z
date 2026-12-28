@@ -9,6 +9,25 @@ public final class Main extends android.app.NativeActivity {
         nudge();
     }
 
+    /** Turned, resized, or gone dark. */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        nudge();
+    }
+
+    /** Has the system's bars follow the colours of the window. Called by Rust. */
+    void bars(boolean dark) {
+        runOnUiThread(() -> {
+            int c = dark ? 0xFF2C2C2C : 0xFFF7F7F7;
+            getWindow().setStatusBarColor(c);
+            getWindow().setNavigationBarColor(c);
+            int light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            android.view.View v = getWindow().getDecorView();
+            v.setSystemUiVisibility(dark ? v.getSystemUiVisibility() & ~light : v.getSystemUiVisibility() | light);
+        });
+    }
+
     private final long since = android.os.SystemClock.elapsedRealtime();
 
     /**

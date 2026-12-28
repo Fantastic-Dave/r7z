@@ -63,6 +63,7 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Try it
         run: |
+          command -v convert > /dev/null || sudo apt-get install -qy imagemagick > /dev/null
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 10' || { tail -30 emulator.log; adb devices; exit 1; }
           keytool -genkeypair -keystore try.jks -storepass trytry -alias try -keyalg RSA -dname CN=try -validity 9 2> /dev/null

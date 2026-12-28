@@ -81,6 +81,10 @@ pub fn dark() -> Option<bool> {
     use android_activity::ndk::configuration::UiModeNight;
     Some(APP.get()?.config().ui_mode_night() == UiModeNight::Yes)
 }
+/// Colours the system's bars like the window.
+pub fn bars(dark: bool) {
+    let _ = java(|e, me| e.call_method(me, "bars", "(Z)V", &[JValue::from(dark)])?.v());
+}
 pub fn allowed() -> bool {
     java(|e, me| {
         if api() >= 30 {

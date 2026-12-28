@@ -23,7 +23,7 @@ alive() {
 # Slow emulators have the system complain about its own parts.
 adb shell settings put global hide_error_dialogs 1
 adb install -r "$A" > /dev/null; say "installs"
-adb logcat -c; adb shell am start -W -n $I/.Main > /dev/null; pic 1-access 10; alive "starts and asks for the files"
+adb logcat -c; adb shell am start -n $I/.Main > /dev/null; pic 1-access 10; alive "starts and asks for the files"
 # Through the real question: Continue, then what Android asks.
 tap() { # the middle of the part of the screen with this text
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null; local b
@@ -49,7 +49,7 @@ pic 2-home 5; alive "shows the start page"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/shared.7z > /dev/null; adb shell cmd media.scan_file $D/shared.7z > /dev/null 2>&1 || true; sleep 4
 U=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_data LIKE '%/shared.7z'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
 [ -n "$U" ] || die "no address for the file"
-adb shell am start -W -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Main > /dev/null
+adb shell am start -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Main > /dev/null
 pic 3-shared 5; alive "takes a file from another app"
 # Unpack it: the first button below the files
 N=$(adb shell dumpsys window | sed -n 's/.*type=navigationBars.*frame=\[0,\([0-9]*\)\].*/\1/p' | head -1); [ -n "$N" ] || N=$((H - 48 * S / 160))
@@ -59,8 +59,10 @@ adb shell input tap $((W / 6)) $((N - 30 * S / 160)); sleep 2; adb shell input k
 adb shell "cat $D/shared/numbers.txt" | cmp - "$T/in/numbers.txt" && adb shell "cat $D/shared/noise.bin" | cmp - "$T/in/noise.bin" || die "unpacks to Download"
 say "unpacks to Download"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; pic 7-turned 4; alive "survives turning"; adb shell settings put system user_rotation 0
-adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -n $I/.Main > /dev/null; pic 8-again 3; alive "comes back"
-adb shell cmd uimode night yes; pic 9-dark 3; alive "goes dark"
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $I/.Main > /dev/null; pic 8-again 3; alive "comes back"
+adb shell cmd uimode night yes; pic 9-dark 5; alive "goes dark"
+# A corner of the list must have turned dark, where the system can do so.
+[ "$(convert "$P/9-dark.png" -crop 20x20+40+$((H / 2)) -colorspace Gray -format "%[fx:mean<0.4]" info:)" = 1 ] || [ "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" -lt 29 ] || die "follows dark mode"
 # Android may take the window away at any time, and give it back later.
 adb shell cmd uimode night no; adb shell settings put global always_finish_activities 1; adb shell input keyevent KEYCODE_HOME; sleep 5
-adb shell am start -W -n $I/.Main > /dev/null; pic 10-afresh 6; alive "starts afresh after Android closed it"; adb shell settings put global always_finish_activities 0
+adb shell am start -n $I/.Main > /dev/null; pic 10-afresh 6; alive "starts afresh after Android closed it"; adb shell settings put global always_finish_activities 0

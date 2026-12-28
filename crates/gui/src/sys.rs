@@ -385,7 +385,7 @@ pub fn touch() -> bool {
     *T.get_or_init(|| cfg!(target_os = "android") || std::env::var_os("R7Z_TOUCH").is_some())
 }
 #[cfg(target_os = "android")]
-pub use crate::droid::{allowed, ask_access, dark, incoming, insets, launch};
+pub use crate::droid::{allowed, ask_access, bars, dark, incoming, insets, launch};
 /// Whether the system is set to dark, where the window toolkit cannot tell.
 #[cfg(not(target_os = "android"))]
 pub fn dark() -> Option<bool> {
@@ -403,6 +403,8 @@ pub fn allowed() -> bool {
 }
 #[cfg(not(target_os = "android"))]
 pub fn ask_access() {}
+#[cfg(not(target_os = "android"))]
+pub fn bars(_: bool) {}
 /// A file another app wants opened: its name and a copy of it.
 #[cfg(not(target_os = "android"))]
 pub fn incoming() -> Option<Box<dyn FnOnce(&Path) -> r7z_core::Result<PathBuf> + Send>> {

@@ -10,6 +10,7 @@ impl App {
         let p = of(ui);
         let bar = |c| Frame::NONE.fill(c);
         self.back_key(&ctx);
+        self.follow(&ctx);
         let [top, bottom, left, right] = sys::insets(&ctx);
         Panel::top("inset").exact_size(top).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
         Panel::bottom("outset").exact_size(bottom).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
@@ -68,6 +69,30 @@ impl App {
         self.dialogs(&ctx);
         self.job_ui(&ctx);
         self.look.save();
+    }
+    /// Keeps up with the system: dark or light, and which way up.
+    fn follow(&self, ctx: &Context) {
+        if let Some(d) = sys::dark() {
+            let t = if d { Theme::Dark } else { Theme::Light };
+            if ctx.options(|o| o.fallback_theme) != t {
+                ctx.options_mut(|o| o.fallback_theme = t);
+                ctx.request_repaint();
+            }
+        }
+        let id = Id::unique("follow");
+        let now = (ctx.global_style().visuals.dark_mode, ctx.content_rect().size());
+        let (last, at) = ctx.data(|d| d.get_temp::<(Option<(bool, Vec2)>, f64)>(id)).unwrap_or_default();
+        let time = ctx.input(|i| i.time);
+        if last != Some(now) {
+            if last.map(|l| l.0) != Some(now.0) {
+                sys::bars(now.0);
+            }
+            ctx.data_mut(|d| d.insert_temp(id, (Some(now), time)));
+        }
+        // Where the system's bars are is only known a little after a turn.
+        if last != Some(now) || time - at < 1.5 {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
     }
     /// The system's way back: out of whatever is open, then up, then out.
     fn back_key(&mut self, ctx: &Context) {
