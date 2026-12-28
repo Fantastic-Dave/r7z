@@ -4,6 +4,7 @@
 set -e
 S=$(cd "$1"; pwd); I=$(cd "$2"; pwd); mkdir -p "$3"; O=$(cd "$3"; pwd); cd "$(dirname "$0")/.."
 V=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+H=$S; [ "$(uname -m)" = arm64 ] || H=$I # the one that runs here
 W=$(mktemp -d); C=$W/disk/r7z.app/Contents; mkdir -p "$C/MacOS" "$C/Resources/names"
 for p in r7z r7zfm r7z-sfx; do lipo -create "$S/$p" "$I/$p" -output "$C/MacOS/$p"; done
 cp assets/names/*.zst "$C/Resources/names/"; cp README.md THIRD-PARTY.txt LICENSE-*.txt "$C/Resources/"
@@ -27,7 +28,7 @@ cat > "$C/Info.plist" <<P
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>
-$("$S/r7zfm" --print-mac-types)
+$("$H/r7zfm" --print-mac-types)
 </dict></plist>
 P
 plutil -lint "$C/Info.plist"
