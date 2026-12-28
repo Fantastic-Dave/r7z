@@ -233,7 +233,7 @@ mod reg {
             let mut n = b.len() as u32;
             // 0x400: leave out Windows' offer to look for a program.
             let r = unsafe { AssocQueryStringW(0x400, what, w.as_ptr(), std::ptr::null(), b.as_mut_ptr(), &mut n) };
-            if r == 0 { String::from_utf16_lossy(&b[..(n as usize).clamp(1, b.len()) - 1]) } else { String::new() }
+            if r == 0 { String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]) } else { String::new() }
         };
         let id = ask(ASSOCSTR_PROGID);
         // Chosen under "Open with", it goes by the program instead of the type.
