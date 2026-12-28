@@ -31,11 +31,19 @@ jobs:
           if-no-files-found: error
   try:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # Android 9 asks for the files in the old way, 14 in the new one.
+        include:
+          - { api: 28, kind: default }
+          - { api: 34, kind: google_apis }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # Its two tools disagree about the usual place.
       ANDROID_AVD_HOME: /home/runner/avd
+      IMAGE: system-images;android-${{ matrix.api }};${{ matrix.kind }};x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,8 +58,8 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           mkdir -p "$ANDROID_AVD_HOME"; ls -l /dev/kvm; df -h / | tail -1
           M=$ANDROID_HOME/cmdline-tools/latest/bin
-          (yes || true) | $M/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
-          echo no | $M/avdmanager create avd -n phone -d pixel_6 -k "system-images;android-34;google_apis;x86_64" > /dev/null
+          (yes || true) | $M/sdkmanager emulator platform-tools "$IMAGE" > /dev/null
+          echo no | $M/avdmanager create avd -n phone -d pixel_6 -k "$IMAGE" > /dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Try it
         run: |
@@ -63,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: window-android
+          name: window-android-${{ matrix.api }}
           path: pictures
           if-no-files-found: ignore
   sign:

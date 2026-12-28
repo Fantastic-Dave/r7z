@@ -10,9 +10,15 @@ impl App {
         let p = of(ui);
         let bar = |c| Frame::NONE.fill(c);
         self.back_key(&ctx);
-        let [top, bottom] = sys::insets(&ctx);
+        let [top, bottom, left, right] = sys::insets(&ctx);
         Panel::top("inset").exact_size(top).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
         Panel::bottom("outset").exact_size(bottom).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
+        if left > 0.0 {
+            Panel::left("left inset").exact_size(left).resizable(false).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
+        }
+        if right > 0.0 {
+            Panel::right("right inset").exact_size(right).resizable(false).frame(bar(p.nav)).show_separator_line(false).show(ui, |_| {});
+        }
         if !self.allowed {
             self.allowed = sys::allowed();
             if !self.allowed {
@@ -165,7 +171,7 @@ impl App {
             } else {
                 let c = self.crumbs();
                 let above: Vec<&str> = c[..c.len().saturating_sub(1)].iter().map(|c| &*c.0).collect();
-                write(ui, r.with_max_y(r.top() + 28.0), &r7z_core::util::printable(&Self::title(&self.dir, &self.levels)), bold(16.0), p.ink, Align::Min);
+                write(ui, r.with_max_y(r.top() + 28.0), &r7z_core::util::printable(c.last().map_or("", |c| &*c.0)), bold(16.0), p.ink, Align::Min);
                 write(ui, r.with_min_y(r.top() + 26.0).with_max_y(r.top() + 44.0), &above.join(" › "), font(12.0), p.dim, Align::Min);
                 let mut go = None;
                 popup(&resp, 260.0, |ui| {

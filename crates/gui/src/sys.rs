@@ -391,10 +391,10 @@ pub use crate::droid::{allowed, ask_access, dark, incoming, insets, launch};
 pub fn dark() -> Option<bool> {
     None
 }
-/// What the system needs at the top and bottom of the window.
+/// What the system needs of the window: top, bottom, left and right.
 #[cfg(not(target_os = "android"))]
-pub fn insets(_: &eframe::egui::Context) -> [f32; 2] {
-    [0.0; 2]
+pub fn insets(_: &eframe::egui::Context) -> [f32; 4] {
+    [0.0; 4]
 }
 /// Whether the files of the device may be seen.
 #[cfg(not(target_os = "android"))]

@@ -9,19 +9,19 @@ use std::io;
 use std::os::fd::FromRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
+pub static CTX: OnceLock<egui::Context> = OnceLock::new();
 const FILES: &str = "io.github.fantasticdave.r7z.files";
 
 type Jni<T> = jni::errors::Result<T>;
 /// Runs something with Java and the activity. What Java objects are left over
 /// goes when it is done, and an exception becomes an error.
 fn java<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Jni<T>) -> io::Result<T> {
-    let c = ndk_context::android_context();
-    // SAFETY: the pointers are those the activity started with, and both live
-    // as long as this process.
-    let (vm, me) = unsafe { (JavaVM::from_raw(c.vm() as _).map_err(io::Error::other)?, JObject::from_raw(c.context() as _)) };
+    let a = APP.get().ok_or(io::ErrorKind::NotFound)?;
+    // SAFETY: the pointers are those of the running activity, which outlives
+    // the window drawn in it.
+    let (vm, me) = unsafe { (JavaVM::from_raw(a.vm_as_ptr() as _).map_err(io::Error::other)?, JObject::from_raw(a.activity_as_ptr() as _)) };
     let mut env = vm.attach_current_thread().map_err(io::Error::other)?;
     let r = env.with_local_frame(32, |env| f(env, &me));
     if env.exception_check().unwrap_or(false) {
@@ -68,14 +68,14 @@ pub fn start(a: &AndroidApp) {
     }
 }
 /// Bars of the system and the keyboard cover parts of the window.
-pub fn insets(ctx: &egui::Context) -> [f32; 2] {
-    let Some(a) = APP.get() else { return [0.0; 2] };
+pub fn insets(ctx: &egui::Context) -> [f32; 4] {
+    let Some(a) = APP.get() else { return [0.0; 4] };
     let (r, s) = (a.content_rect(), ctx.pixels_per_point());
-    let h = ctx.content_rect().height() * s;
-    if r.bottom <= r.top || h <= 0.0 {
-        return [0.0; 2];
+    let (w, h) = (ctx.content_rect().width() * s, ctx.content_rect().height() * s);
+    if r.bottom <= r.top || r.right <= r.left || h <= 0.0 {
+        return [0.0; 4];
     }
-    [(r.top as f32 / s).clamp(0.0, 200.0), ((h - r.bottom as f32) / s).clamp(0.0, h / s * 0.7)]
+    [(r.top as f32 / s).clamp(0.0, 200.0), ((h - r.bottom as f32) / s).clamp(0.0, h / s * 0.7), (r.left as f32 / s).clamp(0.0, 200.0), ((w - r.right as f32) / s).clamp(0.0, 200.0)]
 }
 pub fn dark() -> Option<bool> {
     use android_activity::ndk::configuration::UiModeNight;
@@ -155,13 +155,6 @@ pub fn launch(p: impl AsRef<OsStr>) -> io::Result<()> {
 }
 /// A file that another app has handed over since the last question.
 pub fn incoming() -> Option<Box<dyn FnOnce(&Path) -> Result<PathBuf> + Send>> {
-    static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
-    let mut l = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if l.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
-        return None;
-    }
-    *l = Some(Instant::now());
-    drop(l);
     let u = java(|e, me| {
         let i = e.call_method(me, "getIntent", "()Landroid/content/Intent;", &[])?.l()?;
         if i.is_null() {
@@ -208,20 +201,17 @@ fn take(u: &str, to: &Path) -> Result<PathBuf> {
     io::copy(&mut f, &mut std::fs::File::create(&p)?)?;
     Ok(p)
 }
+/// The name of a file, as the other app has it.
 fn title(e: &mut JNIEnv, r: &JObject, u: &JObject) -> Jni<Option<String>> {
-    let null = JObject::null();
-    let k = e.new_string("_display_name")?;
-    let cols = e.new_object_array(1, "java/lang/String", &k)?;
-    let c = e.call_method(r, "query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::from(u), JValue::from(&cols), JValue::from(&null), JValue::from(&null), JValue::from(&null)])?.l()?;
-    if !c.is_null() {
-        let mut n = None;
-        if e.call_method(&c, "moveToFirst", "()Z", &[])?.z()? {
-            let s = e.call_method(&c, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)])?.l()?;
-            n = text(e, s)?;
+    // Android's own list of files names only pictures and the like before
+    // version 10, but knows their paths.
+    for k in ["_display_name", "_data"] {
+        let n = column(e, r, u, k).unwrap_or(None);
+        if e.exception_check()? {
+            e.exception_clear()?;
         }
-        e.call_method(&c, "close", "()V", &[])?;
-        if n.is_some() {
-            return Ok(n);
+        if let Some(n) = n.as_deref().and_then(|n| n.rsplit('/').next()).filter(|n| !n.is_empty()) {
+            return Ok(Some(n.into()));
         }
     }
     let s = e.call_method(u, "getLastPathSegment", "()Ljava/lang/String;", &[])?.l()?;
@@ -272,4 +262,20 @@ pub fn fetch(url: &str, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>
         404 => Err(Error::Msg("there is no release to be found".into())),
         c => Err(Error::Msg(format!("GitHub answered with error {c}"))),
     }
+}
+fn column(e: &mut JNIEnv, r: &JObject, u: &JObject, name: &str) -> Jni<Option<String>> {
+    let null = JObject::null();
+    let k = e.new_string(name)?;
+    let cols = e.new_object_array(1, "java/lang/String", &k)?;
+    let c = e.call_method(r, "query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::from(u), JValue::from(&cols), JValue::from(&null), JValue::from(&null), JValue::from(&null)])?.l()?;
+    if c.is_null() {
+        return Ok(None);
+    }
+    let mut n = None;
+    if e.call_method(&c, "moveToFirst", "()Z", &[])?.z()? {
+        let s = e.call_method(&c, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)])?.l()?;
+        n = text(e, s)?;
+    }
+    e.call_method(&c, "close", "()V", &[])?;
+    Ok(n)
 }

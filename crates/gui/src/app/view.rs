@@ -345,6 +345,11 @@ impl App {
         }
         let mut p = Some(self.dir.as_path());
         while let Some(d) = p {
+            // What is above a phone's storage is no business of the person.
+            if let Some(x) = self.look.drives.iter().find(|x| sys::touch() && x.path == d) {
+                v.push((x.name.clone(), Go::Dir(d.into())));
+                break;
+            }
             let n = d.file_name().map_or_else(
                 || {
                     let s = d.display().to_string();

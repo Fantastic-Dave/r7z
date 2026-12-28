@@ -6,5 +6,13 @@ public final class Main extends android.app.NativeActivity {
     protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        nudge();
+    }
+
+    /** Has the window look at what has come. */
+    private static native void nudge();
+
+    static {
+        System.loadLibrary("r7z_android");
     }
 }

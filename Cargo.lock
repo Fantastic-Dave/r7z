@@ -2865,7 +2865,6 @@ dependencies = [
  "eframe",
  "jni 0.21.1",
  "libc",
- "ndk-context",
  "open",
  "r7z-core",
  "raw-window-handle",

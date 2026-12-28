@@ -25,12 +25,22 @@ pub fn desktop() -> std::process::ExitCode {
         }
     }
 }
+/// Draws the window again: something has come from outside.
+#[cfg(target_os = "android")]
+pub fn nudge() {
+    if let Some(c) = droid::CTX.get() {
+        c.request_repaint();
+    }
+}
 /// The app on a phone or tablet.
 #[cfg(target_os = "android")]
 pub fn android(a: android_activity::AndroidApp) {
     droid::start(&a);
     let o = eframe::NativeOptions { android_app: Some(a), ..Default::default() };
-    let _ = eframe::run_native("r7z", o, Box::new(move |cc| Ok(Box::new(app::App::new(cc, "", vec![])))));
+    let _ = eframe::run_native("r7z", o, Box::new(move |cc| {
+        let _ = droid::CTX.set(cc.egui_ctx.clone());
+        Ok(Box::new(app::App::new(cc, "", vec![])))
+    }));
     // Android keeps the process, in which no second window can be made.
     std::process::exit(0);
 }

@@ -2,23 +2,46 @@
 # Tries the app on a running emulator. usage: android.sh <signed apk> <r7z for this computer> <folder for pictures>
 set -e
 A=$1; R=$2; P=$3; I=io.github.fantasticdave.r7z; D=/sdcard/Download; T=$(mktemp -d); mkdir -p "$P"
-say() { echo "ok    $1"; }; die() { echo "::error::$1"; adb exec-out screencap -p > "$P/failed.png"; adb logcat -d | grep -iE "r7z|RustStd|FATAL|AndroidRuntime|DEBUG  " | tail -60; exit 1; }
+say() { echo "ok    $1"; }; die() {
+    echo "::error::$1"; adb exec-out screencap -p > "$P/failed.png"; adb root > /dev/null 2>&1; sleep 4; local p; p=$(adb shell pidof $I | tr -d '\r')
+    # What each thread waits for, and what the app has said
+    adb shell "timeout 60 debuggerd -b $p" 2> /dev/null | grep -A28 -E '^"(android_main|main|ntasticdave)' | cut -c1-200 | head -90
+    adb logcat -d --pid="$p" | cut -c1-240 | tail -60; adb logcat -d -b crash | tail -40; exit 1
+}
 pic() { sleep "${2:-3}"; adb exec-out screencap -p > "$P/$1.png"; }
-alive() { adb shell pidof $I > /dev/null || die "$1: the app is gone"; say "$1"; }
+# Running, in front, past its start picture, and not reported as frozen.
+alive() {
+    adb shell pidof $I > /dev/null || die "$1: the app is gone"
+    local w; w=$(adb shell dumpsys window windows; adb shell dumpsys window | grep mCurrentFocus)
+    ! grep -q "Splash Screen $I\|Not Responding: $I" <<< "$w" || die "$1: the app hangs"
+    [ -n "$2" ] || grep -q "mCurrentFocus=.*$I/" <<< "$w" || die "$1: another window is in front"
+    say "$1"
+}
 adb install -r "$A" > /dev/null; say "installs"
 adb logcat -c; adb shell am start -W -n $I/.Main > /dev/null; pic 1-access 6; alive "starts and asks for the files"
-adb shell appops set --uid $I MANAGE_EXTERNAL_STORAGE allow
+# Through the real question: Continue, then what Android asks.
+tap() { # the middle of the part of the screen with this text
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null; local b
+    b=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "$1" | grep -o 'bounds="[^"]*"' | tail -1 | tr -c '0-9\n' ' ')
+    [ -n "$b" ] || die "there is no \"$1\" to press"; read -r x0 y0 x1 y1 <<< "$b"; adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2)); sleep 3
+}
+read -r W H < <(adb shell wm size | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p'); S=$(adb shell wm density | sed 's/.*: //' | tail -1)
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ]; then
+    adb shell input tap $((W / 2)) "${GO:-$((H * 53 / 100))}"; pic 1-question 4
+    tap 'text="Allow access|class="android.widget.Switch"'; pic 1-allowed 2; adb shell input keyevent KEYCODE_BACK
+else
+    adb shell input tap $((W / 2)) "${GO:-$((H * 53 / 100))}"; pic 1-question 4; tap 'text="allow"'
+fi
 mkdir "$T/in"; seq 100000 > "$T/in/numbers.txt"; head -c 2000000 /dev/urandom > "$T/in/noise.bin"; "$R" a "$T/test.7z" "$T/in/." > /dev/null; cp "$T/test.7z" "$T/shared.7z"
 adb push "$T/test.7z" $D/ > /dev/null; adb push "$T/shared.7z" $D/ > /dev/null
 pic 2-home 5; alive "shows the start page"
 # From another app, the way a mail program or a browser does it
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$D/shared.7z > /dev/null; adb shell cmd media.scan_file $D/shared.7z > /dev/null 2>&1 || true; sleep 4
-U=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_display_name='shared.7z'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/shared.7z > /dev/null; adb shell cmd media.scan_file $D/shared.7z > /dev/null 2>&1 || true; sleep 4
+U=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_data LIKE '%/shared.7z'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
 [ -n "$U" ] || die "no address for the file"
 adb shell am start -W -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Main > /dev/null
 pic 3-shared 5; alive "takes a file from another app"
 # Unpack it: the first button below the files
-read -r W H < <(adb shell wm size | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p'); S=$(adb shell wm density | sed 's/.*: //' | tail -1)
 N=$(adb shell dumpsys window | sed -n 's/.*type=navigationBars.*frame=\[0,\([0-9]*\)\].*/\1/p' | head -1); [ -n "$N" ] || N=$((H - 48 * S / 160))
 adb shell input tap $((W / 6)) $((N - 30 * S / 160)); pic 4-extract 3
 adb shell input keyevent KEYCODE_BACK; pic 5-back 2; alive "back closes the window only"
