@@ -45,7 +45,7 @@ const ALL: c_uint = !0;
 struct Own(Ref);
 impl Own {
     fn new(r: Ref) -> Option<Own> {
-        (!r.is_null()).then_some(Own(r))
+        (!r.is_null()).then(|| Own(r))
     }
     fn text(s: &str) -> Option<Own> {
         // SAFETY: the bytes are valid for the length given and are copied.
