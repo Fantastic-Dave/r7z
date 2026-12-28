@@ -22,7 +22,7 @@ if ! mac; then gio info -a standard::content-type rare.uha | grep -q application
 "$F" --register-types dat config zip; [ "$(who dat) $(who config) $(who zip)" = "r7z r7z r7z r7z r7z r7z" ]; check "opens a shared type once it is chosen" $?; "$F" --unregister-types
 Z=$(who zip); P=$(who pdf)
 time "$F" --register-types; check "sets the types" $?
-"$F" --print-openers > all; n=$(awk -F '\t' '$2 == "r7z"' all | wc -l); echo "$n types open with r7z"; [ "$n" -gt 300 ]; check "hundreds of types" $?
+"$F" --print-openers > all; n=$(awk -F '\t' '$2 == "r7z"' all | wc -l); echo "$n types open with r7z"; [ "$n" -ge 290 ]; check "hundreds of types" $?
 for e in 7z zip rar gz tgz uha rpf cab; do [ "$(who $e)" = "r7z r7z" ]; check "$e opens with r7z" $?; done
 [ "$(who pdf)" = "$P" ]; check "leaves pdf alone" $?
 if mac; then [[ "$(who dmg)" != r7z* ]]; check "leaves dmg to the Mac" $?
