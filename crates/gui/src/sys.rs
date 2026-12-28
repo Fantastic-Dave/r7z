@@ -295,6 +295,19 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    #[cfg(target_os = "android")]
+    pub fn drives() -> Vec<Drive> {
+        let mut v = vec![drive("/storage/emulated/0".into(), "Internal storage".into())];
+        // Memory cards and USB sticks are named by their serial numbers.
+        for c in std::fs::read_dir("/storage").into_iter().flatten().flatten() {
+            let n = c.file_name().to_string_lossy().into_owned();
+            if n.len() == 9 && n.as_bytes()[4] == b'-' {
+                v.push(drive(c.path(), format!("Memory card {n}")));
+            }
+        }
+        v
+    }
+    #[cfg(not(target_os = "android"))]
     pub fn drives() -> Vec<Drive> {
         let mut v = vec![drive("/".into(), if cfg!(target_os = "macos") { "Macintosh HD" } else { "File system (/)" }.into())];
         let user = std::env::var("USER").unwrap_or_default();
@@ -326,6 +339,10 @@ mod imp {
         Drive { path, name, total, free }
     }
     pub fn known(id: usize) -> Option<PathBuf> {
+        if cfg!(target_os = "android") {
+            let p = Path::new("/storage/emulated/0").join(["", "Download", "Documents", "DCIM", "Music", "Movies"][id]);
+            return (id > 0 && p.is_dir()).then_some(p);
+        }
         let p = PathBuf::from(std::env::var_os("HOME")?).join(["Desktop", "Downloads", "Documents", "Pictures", "Music", if cfg!(target_os = "macos") { "Movies" } else { "Videos" }][id]);
         p.is_dir().then_some(p)
     }
@@ -356,11 +373,82 @@ mod imp {
     }
     pub fn clip_clear() {}
     pub fn font(names: &[&str]) -> Option<Vec<u8>> {
-        let d = ["/usr/share/fonts/truetype/open-sans", "/usr/share/fonts/open-sans", "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk", "/usr/share/fonts/noto", "/usr/share/fonts/truetype/dejavu", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"];
+        let d = ["/usr/share/fonts/truetype/open-sans", "/usr/share/fonts/open-sans", "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk", "/usr/share/fonts/noto", "/usr/share/fonts/truetype/dejavu", "/system/fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"];
         names.iter().find_map(|n| d.iter().find_map(|d| std::fs::read(Path::new(d).join(n)).ok()))
     }
 }
 pub use imp::*;
+
+/// Whether this is for fingers: a phone or tablet, or a test of that window.
+pub fn touch() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| cfg!(target_os = "android") || std::env::var_os("R7Z_TOUCH").is_some())
+}
+#[cfg(target_os = "android")]
+pub use crate::droid::{allowed, ask_access, dark, incoming, insets, launch};
+/// Whether the system is set to dark, where the window toolkit cannot tell.
+#[cfg(not(target_os = "android"))]
+pub fn dark() -> Option<bool> {
+    None
+}
+/// What the system needs at the top and bottom of the window.
+#[cfg(not(target_os = "android"))]
+pub fn insets(_: &eframe::egui::Context) -> [f32; 2] {
+    [0.0; 2]
+}
+/// Whether the files of the device may be seen.
+#[cfg(not(target_os = "android"))]
+pub fn allowed() -> bool {
+    true
+}
+#[cfg(not(target_os = "android"))]
+pub fn ask_access() {}
+/// A file another app wants opened: its name and a copy of it.
+#[cfg(not(target_os = "android"))]
+pub fn incoming() -> Option<Box<dyn FnOnce(&Path) -> r7z_core::Result<PathBuf> + Send>> {
+    None
+}
+/// Opens a file, folder or web page with the program for it.
+#[cfg(not(target_os = "android"))]
+pub fn launch(p: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    open::that_detached(p)
+}
+#[cfg(not(target_os = "android"))]
+mod ask {
+    use super::*;
+    pub fn pick_files(title: &str) -> Option<Vec<PathBuf>> {
+        rfd::FileDialog::new().set_title(title).pick_files()
+    }
+    pub fn pick_folder(title: &str, d: &Path) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_title(title).set_directory(d).pick_folder()
+    }
+    pub fn save_file(p: &Path) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_directory(p.parent().unwrap_or(p)).set_file_name(p.file_name().unwrap_or_default().to_string_lossy()).save_file()
+    }
+    /// To the recycle bin; nothing is removed for good.
+    pub fn trash(p: &Path) -> Result<(), String> {
+        trash::delete(p).map_err(|e| e.to_string())
+    }
+}
+/// Phones have no windows for this and no bin: see `touch.rs`.
+#[cfg(target_os = "android")]
+mod ask {
+    use super::*;
+    pub fn pick_files(_: &str) -> Option<Vec<PathBuf>> {
+        None
+    }
+    pub fn pick_folder(_: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+    pub fn save_file(_: &Path) -> Option<PathBuf> {
+        None
+    }
+    pub fn trash(p: &Path) -> Result<(), String> {
+        let m = std::fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+        if m.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }.map_err(|e| e.to_string())
+    }
+}
+pub use ask::*;
 
 /// Date and time the short way, as Explorer has them.
 pub fn short_date(t: u64) -> String {

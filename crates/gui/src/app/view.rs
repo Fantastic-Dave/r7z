@@ -10,6 +10,9 @@ const CELL: Vec2 = vec2(116.0, 116.0);
 const WIDTHS: [f32; 6] = [0.0, 158.0, 150.0, 92.0, 92.0, 120.0];
 
 /// How the window is set up, kept from one time to the next.
+pub mod touch;
+const FOLDERS: [(Ic, &str); 6] = [(Ic::Desktop, "Desktop"), (Ic::Download, "Downloads"), (Ic::Document, "Documents"), (Ic::Picture, "Pictures"), (Ic::Music, "Music"), (Ic::Video, "Videos")];
+
 pub struct Look {
     pub theme: ThemePreference,
     pub hidden: bool,
@@ -37,6 +40,7 @@ pub struct Look {
 fn store() -> Option<PathBuf> {
     Some(r7z_core::fmt::keys::home()?.join("r7zfm.txt"))
 }
+#[cfg(not(target_os = "android"))]
 pub fn window_size() -> [f32; 2] {
     Look::read().size
 }
@@ -90,8 +94,7 @@ impl Look {
     pub fn load() -> Look {
         let mut l = Look::read();
         l.saved = l.text();
-        let names = [(Ic::Desktop, "Desktop"), (Ic::Download, "Downloads"), (Ic::Document, "Documents"), (Ic::Picture, "Pictures"), (Ic::Music, "Music"), (Ic::Video, "Videos")];
-        l.folders = names.into_iter().enumerate().filter_map(|(i, (c, n))| Some((c, n, sys::known(i)?))).collect();
+        l.folders = FOLDERS.iter().enumerate().filter_map(|(i, (c, n))| Some((*c, *n, sys::known(i)?))).collect();
         l.refresh();
         l
     }
@@ -734,28 +737,31 @@ impl App {
     fn more_menu(&mut self, ui: &mut Ui, act: &mut Option<Act>) {
         let ctx = ui.ctx().clone();
         let (inside, any, home) = (!self.levels.is_empty(), !self.sel.is_empty(), self.at_home());
-        if item(ui, None, "Select all", "Ctrl+A", !home) {
-            self.sel = (0..self.rows.len()).collect();
-        }
-        if item(ui, None, "Select none", "", any) {
-            self.sel.clear();
-        }
-        if item(ui, None, "Invert selection", "", !home) {
-            self.sel = (0..self.rows.len()).filter(|i| !self.sel.contains(i)).collect();
-        }
-        rule(ui);
-        for (i, n) in [(Ic::CopyTo, "Copy to folder..."), (Ic::MoveTo, "Move to folder...")] {
-            if item(ui, Some(i), n, "", any && !inside) {
-                *act = Some(Act::Do(i));
+        // Nothing to select there, and phones have no room to say so.
+        if !(home && sys::touch()) {
+            if item(ui, None, "Select all", "Ctrl+A", !home) {
+                self.sel = (0..self.rows.len()).collect();
             }
+            if item(ui, None, "Select none", "", any) {
+                self.sel.clear();
+            }
+            if item(ui, None, "Invert selection", "", !home) {
+                self.sel = (0..self.rows.len()).filter(|i| !self.sel.contains(i)).collect();
+            }
+            rule(ui);
+            for (i, n) in [(Ic::CopyTo, "Copy to folder..."), (Ic::MoveTo, "Move to folder...")] {
+                if !sys::touch() && item(ui, Some(i), n, "", any && !inside) {
+                    *act = Some(Act::Do(i));
+                }
+            }
+            if item(ui, Some(Ic::Hash), "Checksums", "", any && !inside) {
+                *act = Some(Act::Hash);
+            }
+            if item(ui, Some(Ic::Info), "Properties", "Alt+Enter", any || inside) {
+                *act = Some(Act::Do(Ic::Info));
+            }
+            rule(ui);
         }
-        if item(ui, Some(Ic::Hash), "Checksums", "", any && !inside) {
-            *act = Some(Act::Hash);
-        }
-        if item(ui, Some(Ic::Info), "Properties", "Alt+Enter", any || inside) {
-            *act = Some(Act::Do(Ic::Info));
-        }
-        rule(ui);
         if item(ui, Some(Ic::Gauge), "Benchmark", "", true) {
             self.run(&ctx, "Benchmark", ops::bench);
         }
@@ -979,6 +985,9 @@ impl App {
     }
     /// Clicks and the menu of a row or tile.
     fn respond(&mut self, i: usize, resp: &Response, act: &mut Option<Act>) {
+        if sys::touch() {
+            return self.touched(i, resp, act);
+        }
         let m = resp.ctx.input(|i| i.modifiers);
         if resp.clicked() {
             self.click(i, m);
@@ -1019,7 +1028,7 @@ impl App {
         if one {
             add(ui, Some(Ic::Folder), "Open", "Enter", Act::Open);
         }
-        if !inside && p.iter().all(|r| r.dir || is_arc(&r.name)) {
+        if !inside && !sys::touch() && p.iter().all(|r| r.dir || is_arc(&r.name)) {
             add(ui, Some(Ic::Tab), "Open in new tab", "", Act::InTab);
         }
         rule(ui);
@@ -1527,6 +1536,9 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         self.settle();
+        if sys::touch() && !self.one_shot {
+            return self.touch_ui(ui);
+        }
         if self.one_shot {
             CentralPanel::default().frame(Frame::NONE.fill(ui.visuals().window_fill)).show(ui, |_| {});
             self.dialogs(&ctx);

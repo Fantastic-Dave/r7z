@@ -81,7 +81,7 @@ pub fn font(size: f32) -> FontId {
 }
 pub fn setup(ctx: &Context) {
     let mut f = FontDefinitions::default();
-    for (name, files) in [("text", ["segoeui.ttf", "OpenSans-Regular.ttf", "NotoSans-Regular.ttf", "SFNS.ttf", "Arial.ttf", "DejaVuSans.ttf"]), ("heavy", ["seguisb.ttf", "OpenSans-SemiBold.ttf", "NotoSans-SemiBold.ttf", "SFNS.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"])] {
+    for (name, files) in [("text", ["segoeui.ttf", "OpenSans-Regular.ttf", "NotoSans-Regular.ttf", "Roboto-Regular.ttf", "SFNS.ttf", "Arial.ttf", "DejaVuSans.ttf"]), ("heavy", ["seguisb.ttf", "OpenSans-SemiBold.ttf", "NotoSans-SemiBold.ttf", "Roboto-Medium.ttf", "SFNS.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"])] {
         if let Some(d) = sys::font(&files) {
             f.font_data.insert(name.into(), Arc::new(FontData::from_owned(d)));
         }
@@ -233,7 +233,8 @@ pub fn split(ui: &mut Ui) {
 pub fn item(ui: &mut Ui, i: Option<Ic>, s: &str, key: &str, on: bool) -> bool {
     let p = of(ui);
     let w = ui.available_width().max(230.0);
-    let (r, resp) = flat(ui, vec2(w, 30.0), s, on, false);
+    let (h, key) = if sys::touch() { (42.0, if key.starts_with('•') { key } else { "" }) } else { (30.0, key) };
+    let (r, resp) = flat(ui, vec2(w, h), s, on, false);
     if let Some(i) = i {
         icons::line(ui.painter(), Rect::from_center_size(pos2(r.left() + 19.0, r.center().y), Vec2::splat(16.0)), i, p, on);
     }

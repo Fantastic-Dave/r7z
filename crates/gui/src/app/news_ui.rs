@@ -75,7 +75,7 @@ impl App {
         }
     }
     fn look_up(&mut self, page: &str) {
-        if let Err(e) = open::that_detached(page) {
+        if let Err(e) = sys::launch(page) {
             self.dlg = Some(Dlg::Message { title: "No browser opened".into(), text: format!("{page}\n\n{e}") });
         }
     }

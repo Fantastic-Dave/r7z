@@ -213,7 +213,7 @@ pub fn add(mut o: AddOpts, c: &Ctl) -> Result<Outcome> {
     }
     if o.delete && c.st.lock().unwrap().log.is_empty() {
         for f in &given {
-            if let Err(e) = trash::delete(f) {
+            if let Err(e) = crate::sys::trash(f) {
                 c.log(format!("{}: {e}", f.display()));
             }
         }

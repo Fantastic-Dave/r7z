@@ -1,0 +1,92 @@
+# Builds the Android app, tries it on an emulated phone and signs it. Used by the other two.
+name: Android build
+on:
+  workflow_call:
+    secrets:
+      ANDROID_KEY:
+        description: The key store, as base64
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android && rustc --version
+      - run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          bash tools/build-android.sh libs arm64-v8a armeabi-v7a x86_64
+          bash tools/package-android.sh libs dist
+          cargo build --release --locked -p r7z && cp target/release/r7z dist/r7z-here
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-unsigned
+          path: dist
+          if-no-files-found: error
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-unsigned
+          path: dist
+      - name: A phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          M=$ANDROID_HOME/cmdline-tools/latest/bin
+          (yes || true) | $M/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo no | $M/avdmanager create avd -n phone -d pixel_6 -k "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Try it
+        run: |
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 10'
+          keytool -genkeypair -keystore try.jks -storepass trytry -alias try -keyalg RSA -dname CN=try -validity 9 2> /dev/null
+          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner sign --ks try.jks --ks-pass pass:trytry --out try.apk dist/r7z-android-unsigned.apk
+          chmod +x dist/r7z-here; bash tests/android.sh try.apk dist/r7z-here pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: window-android
+          path: pictures
+          if-no-files-found: ignore
+  sign:
+    # The only place that sees the key. None of the project's code runs here,
+    # and pull requests do not get this far.
+    needs: [build, try]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-unsigned
+          path: dist
+      - name: Sign
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+          PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077; B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); K=$RUNNER_TEMP/key; trap 'rm -f "$K"' EXIT
+          [ -n "$KEY" ] && [ -n "$PW" ] || { echo "::error::The secrets ANDROID_KEY and ANDROID_KEYSTORE_PASSWORD are not set for this repository"; exit 1; }
+          printf %s "$KEY" | base64 -di > "$K" || { echo "::error::ANDROID_KEY is not base64"; exit 1; }
+          A=$(keytool -list -v -keystore "$K" -storepass:env PW 2> /dev/null | sed -n 's/^Alias name: //p') || true
+          [ "$(grep -c . <<< "$A")" = 1 ] || { echo "::error::The key store does not open with this password, or holds more than one key"; exit 1; }
+          mkdir out; "$B/apksigner" sign --ks "$K" --ks-key-alias "$A" --ks-pass env:PW --key-pass env:PW --out out/r7z-android.apk dist/r7z-android-unsigned.apk
+          "$B/apksigner" verify --print-certs out/r7z-android.apk | grep SHA-256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: r7z-android
+          path: out/r7z-android.apk
+          if-no-files-found: error

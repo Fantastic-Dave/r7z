@@ -3,6 +3,7 @@
 ## 0.2.2
 
 - For macOS (Apple and Intel chips) and Linux (x64 and ARM) too, with the drives and fonts of those systems
+- For Android 8 and later, with a layout for phones
 - Built and tested by GitHub, on the real systems, from the public source. Windows itself was seen to unpack r7z's cabinets, mount its iso, vhd and vhdx images and open files with it
 - What each version brings is now listed here
 

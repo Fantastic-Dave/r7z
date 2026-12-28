@@ -119,7 +119,9 @@ pub fn install(p: &PathBuf) -> std::io::Result<()> {
     std::process::Command::new(p).arg("--update").arg(to).spawn().map(|_| ())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+use crate::droid::fetch;
+#[cfg(not(any(windows, target_os = "android")))]
 fn fetch(url: &str, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
     use std::io::Read;
     use std::process::{Command, Stdio};

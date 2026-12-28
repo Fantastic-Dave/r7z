@@ -8,6 +8,7 @@ mod news_ui;
 mod settings;
 mod view;
 use settings::{Prefs, Settings};
+#[cfg(not(target_os = "android"))]
 pub use view::window_size;
 use eframe::egui::*;
 use r7z_core::arc::*;
@@ -325,6 +326,9 @@ pub struct App {
     find: bool,
     look: view::Look,
     settings: Option<Settings>,
+    /// The search box is open, on phones.
+    seek: bool,
+    allowed: bool,
     news: news_ui::News,
 }
 
@@ -335,6 +339,9 @@ impl App {
         sys::round(cc);
         let look = view::Look::load();
         ctx.set_theme(look.theme);
+        if let Some(d) = sys::dark() {
+            ctx.options_mut(|o| o.fallback_theme = if d { Theme::Dark } else { Theme::Light });
+        }
         ctx.set_zoom_factor(look.set.zoom as f32 / 100.0);
         let mut a = App {
             dir: PathBuf::new(),
@@ -367,6 +374,8 @@ impl App {
             find: false,
             look,
             settings: None,
+            seek: false,
+            allowed: false,
             news: Default::default(),
         };
         let first = files.first().and_then(|f| std::path::absolute(f).ok());
@@ -717,7 +726,7 @@ impl App {
         let inside = !self.levels.is_empty();
         match i {
             Ic::Add if inside => {
-                if let Some(f) = rfd::FileDialog::new().set_title("Add files to the archive").pick_files() {
+                if let Some(f) = sys::pick_files("Add files to the archive") {
                     self.add_inside(ctx, f);
                 }
             }
@@ -764,7 +773,7 @@ impl App {
                     return;
                 }
                 let mv = i == Ic::MoveTo;
-                if let Some(d) = rfd::FileDialog::new().set_title(if mv { "Move to" } else { "Copy to" }).set_directory(&self.dir).pick_folder() {
+                if let Some(d) = sys::pick_folder(if mv { "Move to" } else { "Copy to" }, &self.dir) {
                     self.run(ctx, if mv { "Moving" } else { "Copying" }, move |c| transfer(&f, &d, mv, c));
                     self.after = Some(Box::new(|a, _| a.reload()));
                 }
@@ -960,7 +969,7 @@ impl App {
         self.after = Some(Box::new(move |a, _| {
             a.reload();
             if let Some(d) = show {
-                let _ = open::that_detached(d);
+                let _ = sys::launch(d);
             }
         }));
     }
@@ -1003,7 +1012,7 @@ impl App {
                 for p in &f {
                     c.file(&p.display().to_string());
                     // Goes to the recycle bin; nothing is removed for good.
-                    if let Err(e) = trash::delete(p) {
+                    if let Err(e) = sys::trash(p) {
                         c.log(format!("{}: {e}", p.display()));
                     }
                 }
@@ -1129,7 +1138,7 @@ impl App {
                         Err(e) => self.dlg = Some(Dlg::Message { title: "The update did not start".into(), text: e.to_string() }),
                     },
                     Outcome::Launch(p) => {
-                        if let Err(e) = open::that_detached(&p) {
+                        if let Err(e) = sys::launch(&p) {
                             self.status = e.to_string();
                         }
                     }
@@ -1182,7 +1191,7 @@ impl App {
         let mut s = c.st.lock().unwrap_or_else(|e| e.into_inner());
         let ask = s.ask.take();
         modal("job", ctx).show(ctx, |ui| {
-            ui.set_width(440.0);
+            ui.set_width(440.0_f32.min(ctx.content_rect().width() - 40.0));
             match ask {
                 Some(Ask::Password(tx)) => {
                     let hint = r7z_core::fmt::keys::HINT.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -1293,7 +1302,7 @@ impl App {
             ui.set_max_height(ctx.content_rect().height() - 60.0);
             match &mut d {
                 Dlg::Message { title, text } => {
-                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 60.0));
+                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 44.0));
                     ui.heading(&*title);
                     ui.add_space(4.0);
                     ScrollArea::vertical().max_height(320.0).show(ui, |ui| ui.add(Label::new(&*text).wrap().selectable(true)));
@@ -1302,7 +1311,7 @@ impl App {
                     }
                 }
                 Dlg::Text { title, rows } => {
-                    ui.set_width(560.0_f32.min(ctx.content_rect().width() - 60.0));
+                    ui.set_width(560.0_f32.min(ctx.content_rect().width() - 44.0));
                     ui.heading(&*title);
                     ui.add_space(4.0);
                     ScrollArea::both().max_height((ctx.content_rect().height() - 180.0).max(120.0)).show(ui, |ui| {
@@ -1325,7 +1334,7 @@ impl App {
                     }
                 }
                 Dlg::About => {
-                    ui.set_width(420.0);
+                    ui.set_width(420.0_f32.min(ctx.content_rect().width() - 40.0));
                     ui.heading(format!("r7z {}", env!("CARGO_PKG_VERSION")));
                     ui.label("A file archiver written in Rust, after 7-Zip by Igor Pavlov.");
                     ui.label("Not made or endorsed by the 7-Zip project.");
@@ -1341,7 +1350,7 @@ impl App {
                     }
                 }
                 Dlg::Delete(v) => {
-                    ui.set_width(400.0);
+                    ui.set_width(400.0_f32.min(ctx.content_rect().width() - 40.0));
                     ui.heading(if v.len() == 1 { "Delete this item?".to_string() } else { format!("Delete {} items?", v.len()) });
                     ui.add_space(4.0);
                     for n in v.iter().take(6) {
@@ -1351,7 +1360,7 @@ impl App {
                         ui.label(format!("and {} more", v.len() - 6));
                     }
                     ui.add_space(4.0);
-                    ui.label(if self.levels.is_empty() { "Deleted files go to the recycle bin." } else { "This cannot be undone: the archive is rewritten without it." });
+                    ui.label(if self.levels.is_empty() { if sys::touch() { "This cannot be undone." } else { "Deleted files go to the recycle bin." } } else { "This cannot be undone: the archive is rewritten without it." });
                     let (y, n) = buttons(ui, "Delete", "Cancel");
                     if y || enter {
                         act = Some(Box::new(|a, c| a.delete(c)));
@@ -1361,7 +1370,7 @@ impl App {
                     }
                 }
                 Dlg::Launch(k, n) => {
-                    ui.set_width(420.0);
+                    ui.set_width(420.0_f32.min(ctx.content_rect().width() - 40.0));
                     ui.heading("Run this program?");
                     ui.add_space(4.0);
                     ui.label(format!("{n} can run code on this computer. Open it only if you trust where the archive came from."));
@@ -1375,11 +1384,11 @@ impl App {
                     }
                 }
                 Dlg::Extract(x) => {
-                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 60.0));
+                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 44.0));
                     ui.heading("Extract");
                     ui.add_space(4.0);
                     ui.label("To folder");
-                    path_row(ui, &mut x.out, |p| rfd::FileDialog::new().set_directory(p).pick_folder());
+                    path_row(ui, &mut x.out, false, |p| sys::pick_folder("Extract to", p));
                     ui.add_space(6.0);
                     Grid::new("ex").num_columns(2).spacing([14.0, 7.0]).show(ui, |ui| {
                         ui.label("Folders");
@@ -1438,14 +1447,16 @@ impl App {
                     }
                 }
                 Dlg::Add(x) => {
-                    ui.set_width(540.0_f32.min(ctx.content_rect().width() - 50.0));
+                    ui.set_width(540.0_f32.min(ctx.content_rect().width() - 44.0));
                     ui.heading("Compress");
                     ui.add_space(4.0);
                     let old = x.kind;
-                    path_row(ui, &mut x.path, |p| rfd::FileDialog::new().set_directory(p.parent().unwrap_or(p)).set_file_name(p.file_name().unwrap_or_default().to_string_lossy()).save_file());
+                    path_row(ui, &mut x.path, true, |p| sys::save_file(p));
                     ui.add_space(6.0);
                     ScrollArea::vertical().max_height(ctx.content_rect().height() - 210.0).show(ui, |ui| {
-                        Grid::new("ad").num_columns(4).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
+                        Grid::new("ad").num_columns(if sys::touch() { 2 } else { 4 }).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
+                            // Phones have room for one pair a line.
+                            let fold = |ui: &mut Ui| if sys::touch() { ui.end_row() };
                             ui.label("Format");
                             pull("k").width(200.0).height(330.0).selected_text(KINDS[x.kind].label).show_ui(ui, |ui| {
                                 for (i, k) in KINDS.iter().enumerate() {
@@ -1456,6 +1467,7 @@ impl App {
                                     ui.selectable_value(&mut x.kind, i, k.label);
                                 }
                             });
+                            fold(ui);
                             ui.label("Threads");
                             let mx = r7z_core::util::cpus();
                             ui.add(DragValue::new(&mut x.threads).range(1..=mx).suffix(format!(" of {mx}")));
@@ -1495,6 +1507,7 @@ impl App {
                                 ui.end_row();
                                 return;
                             }
+                            fold(ui);
                             ui.label("Method");
                             ui.add_enabled_ui(!m.is_empty() && x.level > 0, |ui| combo(ui, "m", &mut x.method, if m.is_empty() { &["-"] } else { m }));
                             ui.end_row();
@@ -1503,11 +1516,13 @@ impl App {
                             let dn: Vec<String> = DICTS.iter().map(|d| if *d == 0 { "By level".into() } else { human(1 << d) }).collect();
                             let dn: Vec<&str> = dn.iter().map(|s| &**s).collect();
                             ui.add_enabled_ui(matches!(mt, "LZMA2" | "LZMA" | "PPMd"), |ui| combo(ui, "d", &mut x.dict, &dn));
+                            fold(ui);
                             ui.label("Solid block");
                             ui.add_enabled_ui(x.kind == 0, |ui| combo(ui, "s", &mut x.solid, &["By level", "Off", "16 MB", "256 MB", "Everything"]));
                             ui.end_row();
                             ui.label("Update");
                             combo(ui, "u", &mut x.mode, &["Add and replace", "Update older", "Freshen existing", "Synchronise"]);
+                            fold(ui);
                             ui.label("Volume size");
                             ui.add_enabled(x.kind == 0 || x.kind == 1, edit(&mut x.volume).hint_text("for example 100m").desired_width(120.0));
                             ui.end_row();
@@ -1525,7 +1540,7 @@ impl App {
                             if ops::one_file(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
                                 ui.label("Several files are packed into a tar first.");
                             }
-                            ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
+                            ui.checkbox(&mut x.delete, if sys::touch() { "Delete the files afterwards" } else { "Move the files to the recycle bin afterwards" });
                             return;
                         }
                         ui.add_enabled_ui(x.kind < 2, |ui| {
@@ -1548,8 +1563,10 @@ impl App {
                                 }
                             });
                         });
-                        ui.add_enabled(x.kind == 0 && x.volume.is_empty() && ops::stub().is_some(), Checkbox::new(&mut x.sfx, "Self-extracting program"));
-                        ui.checkbox(&mut x.delete, "Move the files to the recycle bin afterwards");
+                        if !sys::touch() {
+                            ui.add_enabled(x.kind == 0 && x.volume.is_empty() && ops::stub().is_some(), Checkbox::new(&mut x.sfx, "Self-extracting program"));
+                        }
+                        ui.checkbox(&mut x.delete, if sys::touch() { "Delete the files afterwards" } else { "Move the files to the recycle bin afterwards" });
                         if ops::one_file(KINDS[x.kind].kind) && (x.files.len() > 1 || x.files.iter().any(|f| f.is_dir())) {
                             ui.label("Several files are packed into a tar first.");
                         }
@@ -1741,7 +1758,12 @@ fn buttons(ui: &mut Ui, yes: &str, no: &str) -> (bool, bool) {
 static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A dialog over the window, or filling it when there is nothing else to show.
 fn modal(id: &'static str, ctx: &Context) -> Modal {
-    let m = Modal::new(Id::unique(id));
+    let mut m = Modal::new(Id::unique(id));
+    if sys::touch() {
+        // Leaves room for the keyboard.
+        m.area = m.area.anchor(Align2::CENTER_TOP, vec2(0.0, sys::insets(ctx)[0] + 24.0));
+        return m.frame(Frame::window(&ctx.global_style()).inner_margin(18).corner_radius(12));
+    }
     if ALONE.load(std::sync::atomic::Ordering::Relaxed) {
         return m.backdrop_color(Color32::TRANSPARENT).frame(Frame::NONE.fill(ctx.global_style().visuals.window_fill).inner_margin(16));
     }
@@ -1751,7 +1773,10 @@ fn ok_only(ui: &mut Ui) -> bool {
     ui.add_space(8.0);
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| ui.add_sized([112.0, 32.0], Button::new("OK")).clicked()).inner
 }
-fn path_row(ui: &mut Ui, s: &mut String, pick: impl FnOnce(&Path) -> Option<PathBuf>) {
+fn path_row(ui: &mut Ui, s: &mut String, file: bool, pick: impl FnOnce(&Path) -> Option<PathBuf>) {
+    if sys::touch() {
+        return view::touch::path_row(ui, s, file);
+    }
     ui.horizontal(|ui| {
         ui.add(edit(s).desired_width(ui.available_width() - 100.0));
         if ui.button("Browse...").clicked() {

@@ -6,7 +6,7 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 
 ![The file manager](docs/r7zfm.png)
 
-**[Download](https://github.com/Fantastic-Dave/r7z/releases/latest)** for Windows (`r7z-setup-x64.exe`, or the zip without installing), macOS 11 or later (`r7z-macos.dmg`) and Linux (`.deb` or `.tar.gz`, x64 and ARM). What comes next is in [TODO.md](TODO.md).
+**[Download](https://github.com/Fantastic-Dave/r7z/releases/latest)** for Windows (`r7z-setup-x64.exe`, or the zip without installing), macOS 11 or later (`r7z-macos.dmg`), Linux (`.deb` or `.tar.gz`, x64 and ARM) and Android 8 or later (`r7z-android.apk`). What comes next is in [TODO.md](TODO.md).
 
 ## Programs
 
@@ -25,6 +25,10 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 On a Mac, drag r7z to Applications. It is not signed by Apple, so allow it once in System Settings under Privacy & Security. The command line is inside: `sudo ln -s /Applications/r7z.app/Contents/MacOS/r7z /usr/local/bin/r7z`. A double click in Finder does not reach r7z yet: open archives from its window, or drag them onto it.
 
 On Linux, `sudo apt install ./r7z-linux-x64.deb` puts r7z in the menu and offers it for the usual archives. The right-click menu, the choice of file types in r7z's settings, system icons and copying files to and from other programs are for Windows only; so is updating from inside the program, elsewhere it shows the download page.
+
+### Android
+
+The same file manager, laid out for phones: a tap opens, a long press (or a tap on the picture) selects, and what can be done is at the bottom of the screen. It asks for access to all files, as file managers must. Archives open from other apps too, with "Open with" or "Share"; those are copies, so they can be unpacked but not changed. To move or copy files, select them, choose Move or Copy, go to the other folder and press "Put here". Deleted files are gone, as Android has no recycle bin for apps. Install newer versions over the old one: the app shows the download page. Typing takes plain letters only: swiping, suggestions and accents do not reach r7z yet. Two small classes are Java, because Android takes them in no other form.
 
 ### Updates
 
@@ -187,9 +191,9 @@ Those that are planned are in [TODO.md](TODO.md).
 
     cargo build --release
 
-`tools/package-windows.sh <folder with the programs> <folder for the results>` makes the installer and the zip, `package-mac.sh` and `package-linux.sh` those for the other systems.
+`tools/package-windows.sh <folder with the programs> <folder for the results>` makes the installer and the zip, `package-mac.sh` and `package-linux.sh` those for the other systems. `tools/build-android.sh` and `package-android.sh` make the app.
 
-GitHub tests every change on Windows, macOS and Linux (`.github/workflows`), and builds the downloads from the public source. To publish a version: raise `version` in `Cargo.toml`, write what is new in `CHANGELOG.md`, push, and press **Run workflow** under Actions > Release. `tests/windows.ps1` has Windows itself read cabinets, discs and disks made by r7z, and checks the installer and the file associations; `tests/unix.sh` does the like on macOS and Linux.
+GitHub tests every change on Windows, macOS, Linux and an emulated Android phone (`.github/workflows`), and builds the downloads from the public source. To publish a version: raise `version` in `Cargo.toml`, write what is new in `CHANGELOG.md`, push, and press **Run workflow** under Actions > Release. `tests/windows.ps1` has Windows itself read cabinets, discs and disks made by r7z, and checks the installer and the file associations; `tests/unix.sh` does the like on macOS and Linux.
 
 Needs a current stable Rust. `cargo test --release` runs the round trips and the attack tests. `tests/interop.sh` and `tests/rar.sh` check both directions against real 7-Zip and RAR, `tests/forks.sh` does the same with 7-Zip ZS. `tests/games_write.py` writes and changes game archives, and with `VER` set has another program read them too. `tests/linuxfs.sh` compares Btrfs and XFS images with what Linux saw in them. The `tests/mk_*.py` scripts write samples of the other formats and `tests/samples.sh` unpacks and compares them. `tests/bench.py` compares speed and memory. See `SECURITY.md` for the audit and the fuzzer.
 

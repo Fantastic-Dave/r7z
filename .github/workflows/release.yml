@@ -30,8 +30,14 @@ jobs:
   unix:
     needs: check
     uses: ./.github/workflows/unix.yml
+  android:
+    needs: check
+    uses: ./.github/workflows/android.yml
+    secrets:
+      ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
   publish:
-    needs: [check, windows, unix]
+    needs: [check, windows, unix, android]
     runs-on: ubuntu-latest
     # The only job that may write, and it runs none of the project's code.
     permissions:
@@ -50,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.check.outputs.version }}
         run: |
-          files=(dist/r7z-setup-x64.exe dist/r7z-windows-x64.zip dist/r7z-macos.dmg dist/r7z-linux-{x64,arm64}.{deb,tar.gz})
+          files=(dist/r7z-setup-x64.exe dist/r7z-windows-x64.zip dist/r7z-macos.dmg dist/r7z-android.apk dist/r7z-linux-{x64,arm64}.{deb,tar.gz})
           ls -l "${files[@]}"
           {
             awk -v h="## $V" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md

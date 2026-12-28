@@ -1,4 +1,4 @@
-# On every change: full builds with tests on Windows, Linux and macOS.
+# On every change: full builds with tests on Windows, Linux, macOS and Android.
 name: Test
 on:
   push:
@@ -14,3 +14,8 @@ jobs:
     uses: ./.github/workflows/windows.yml
   unix:
     uses: ./.github/workflows/unix.yml
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets:
+      ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

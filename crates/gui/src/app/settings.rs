@@ -79,6 +79,18 @@ impl Settings {
 /// A line of the settings: name, explanation, and something to set it with.
 pub fn card(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = of(ui);
+    if ui.available_width() < 420.0 {
+        // On a phone, one below the other.
+        Frame::NONE.fill(if p.dark { Color32::from_gray(43) } else { Color32::from_gray(251) }).stroke(Stroke::new(1.0, p.line)).corner_radius(5).inner_margin(12).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(name).font(font(13.5)));
+            if !about.is_empty() {
+                ui.add(Label::new(RichText::new(about).font(font(12.0)).color(p.dim)).wrap());
+            }
+            ui.with_layout(Layout::right_to_left(Align::Min), add);
+        });
+        return;
+    }
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
     ui.painter().rect(r, 5.0, if p.dark { Color32::from_gray(43) } else { Color32::from_gray(251) }, Stroke::new(1.0, p.line), StrokeKind::Inside);
     let mut c = ui.new_child(UiBuilder::new().max_rect(r.shrink2(vec2(16.0, 0.0))).layout(Layout::right_to_left(Align::Center)).id_salt(name));
@@ -134,7 +146,9 @@ impl App {
         let bar = |c| Frame::NONE.fill(c);
         let tab = self.tab;
         let tabs = self.tabs.len();
-        Panel::top("strip").exact_size(42.0).frame(bar(p.strip)).show_separator_line(false).show(ui, |ui| self.strip(ui));
+        if !sys::touch() {
+            Panel::top("strip").exact_size(42.0).frame(bar(p.strip)).show_separator_line(false).show(ui, |ui| self.strip(ui));
+        }
         // Choosing or opening a tab leaves the settings.
         stay &= self.tab == tab && self.tabs.len() == tabs;
         let wide = ui.available_width() > 640.0;
@@ -166,7 +180,7 @@ impl App {
         });
         CentralPanel::default().frame(bar(p.body)).show(ui, |ui| {
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                Frame::NONE.inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 24 }).show(ui, |ui| {
+                Frame::NONE.inner_margin(if sys::touch() { Margin::symmetric(14, 14) } else { Margin { left: 28, right: 28, top: 18, bottom: 24 } }).show(ui, |ui| {
                     ui.set_max_width(ui.available_width().min(860.0));
                     ui.spacing_mut().item_spacing.y = 5.0;
                     ui.label(RichText::new(PAGES[s.page].1).font(bold(22.0)));
@@ -358,7 +372,7 @@ impl Types {
         let ctx = ui.ctx().clone();
         let p = of(ui);
         self.ask(&ctx);
-        ui.set_width(640.0_f32.min(ctx.content_rect().width() - 50.0));
+        ui.set_width(640.0_f32.min(ctx.content_rect().width() - 44.0));
         ui.heading("File associations");
         ui.horizontal(|ui| {
             ui.label("Tick the types r7z should open.");
