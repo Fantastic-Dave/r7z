@@ -23,6 +23,7 @@
         </activity>
         <!-- File types: written by a test in kinds.rs -->
         <activity-alias android:name=".Archives" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -184,6 +185,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Discs" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -225,6 +227,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Disks" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -284,6 +287,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Consoles" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -302,6 +306,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Games" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -334,6 +339,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Unknown" android:targetActivity=".Main" android:exported="true" android:enabled="true">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -352,6 +358,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Shared" android:targetActivity=".Main" android:exported="true" android:enabled="false">
+            <meta-data android:name="android.app.lib_name" android:value="r7z_android" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

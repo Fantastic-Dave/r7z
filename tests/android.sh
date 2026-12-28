@@ -43,7 +43,7 @@ else
     tap 'text="allow"'
 fi
 mkdir "$T/in"; seq 100000 > "$T/in/numbers.txt"; head -c 2000000 /dev/urandom > "$T/in/noise.bin"; "$R" a "$T/test.7z" "$T/in/." > /dev/null; cp "$T/test.7z" "$T/shared.7z"
-adb push "$T/test.7z" $D/ > /dev/null; adb push "$T/shared.7z" $D/ > /dev/null
+adb shell rm -rf $D/shared; adb push "$T/test.7z" $D/ > /dev/null; adb push "$T/shared.7z" $D/ > /dev/null
 pic 2-home 5; alive "shows the start page"
 # What Android would ask r7z to open: not the types that belong to other apps, unless they are turned on.
 offers() { adb shell cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.DEFAULT -t "$1" -d "content://some.app/$2" | grep -q "$I/"; }
@@ -55,6 +55,9 @@ U=$(adb shell "content query --uri content://media/external/file --projection _i
 [ -n "$U" ] || die "no address for the file"
 adb shell am start -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Archives > /dev/null
 pic 3-shared 5; alive "takes a file from another app"
+# The same while r7z is not running
+adb shell am force-stop $I; adb logcat -c; adb shell am start -a android.intent.action.VIEW -d content://media/external/file/$U -t application/x-7z-compressed --grant-read-uri-permission -n $I/.Archives > /dev/null
+pic 3-started 8; alive "starts with a file from another app"
 # Unpack it: the first button below the files
 N=$(adb shell dumpsys window | sed -n 's/.*type=navigationBars.*frame=\[0,\([0-9]*\)\].*/\1/p' | head -1); [ -n "$N" ] || N=$((H - 48 * S / 160))
 adb shell input tap $((W / 6)) $((N - 30 * S / 160)); pic 4-extract 3

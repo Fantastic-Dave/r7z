@@ -1234,7 +1234,7 @@ impl App {
                     });
                     ui.add_space(8.0);
                     let mut a = None;
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for (t, v) in [("Replace", Answer::Yes), ("Replace all", Answer::YesAll), ("Skip", Answer::No), ("Skip all", Answer::NoAll), ("Keep both", Answer::Rename), ("Stop", Answer::Quit)] {
                             if ui.button(t).clicked() {
                                 a = Some(v);

@@ -195,7 +195,7 @@ fn android() -> String {
         if g.is_none() {
             m = vec!["application/octet-stream", "application/x-binary", "binary/octet-stream"];
         }
-        s += &format!("        <activity-alias android:name=\".{id}\" android:targetActivity=\".Main\" android:exported=\"true\" android:enabled=\"{on}\">\n");
+        s += &format!("        <activity-alias android:name=\".{id}\" android:targetActivity=\".Main\" android:exported=\"true\" android:enabled=\"{on}\">\n            <meta-data android:name=\"android.app.lib_name\" android:value=\"r7z_android\" />\n");
         let data: String = m.iter().map(|m| format!("                <data android:mimeType=\"{m}\" />\n")).collect();
         s += "            <intent-filter>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data android:scheme=\"content\" />\n";
         s += &data;

@@ -24,7 +24,7 @@ Based on the behaviour, formats and parts of the algorithms of [7-Zip](https://w
 
 On a Mac, drag r7z to Applications. It is not signed by Apple, so allow it once in System Settings under Privacy & Security. The command line is inside: `sudo ln -s /Applications/r7z.app/Contents/MacOS/r7z /usr/local/bin/r7z`. A double click in Finder on a type no other program opens starts r7z; choose the others in its settings.
 
-On Linux, `sudo apt install ./r7z-linux-x64.deb` puts r7z in the menu and offers it for the usual archives. The right-click menu, the choice of file types in r7z's settings, system icons and copying files to and from other programs are for Windows only; so is updating from inside the program, elsewhere it shows the download page.
+On Linux, `sudo apt install ./r7z-linux-x64.deb` puts r7z in the menu and offers it for the types it opens. The right-click menu, system icons and copying files to and from other programs are for Windows only; so is updating from inside the program, elsewhere it shows the download page.
 
 ### Android
 
