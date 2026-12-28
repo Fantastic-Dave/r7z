@@ -2,7 +2,7 @@
 
 ## 0.2.2
 
-- Built and tested by GitHub, on real Windows, from the public source
+- Built and tested by GitHub, on real Windows, from the public source. Windows itself was seen to unpack r7z's cabinets, mount its iso, vhd and vhdx images and open files with it
 - What each version brings is now listed here
 
 ## 0.2.1

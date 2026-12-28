@@ -83,7 +83,7 @@ GTA V resources come out as RSC7 files, those of GTA VI and Red Dead Redemption 
 
 | Format | Change later | `-m` settings |
 |---|---|---|
-| cab | yes | `-mkind=lzx` (default, best), `lzx:15` to `lzx:21` for the window, `mszip` (quick), `copy`. Checked with cabextract, gcab and 7-Zip, not yet with Windows' own expand and Explorer. Files under 2 GB each; signatures are not kept |
+| cab | yes | `-mkind=lzx` (default, best), `lzx:15` to `lzx:21` for the window, `mszip` (quick), `copy`. Checked with Windows' own `expand`, cabextract, gcab and 7-Zip. Files under 2 GB each; signatures are not kept |
 | lzh | yes | `-mver=5` (default), 6 or 7 for the methods -lh5- to -lh7- |
 | arj, zoo, alz, egg, cpio, xar, asar, mar, uue, yenc | yes | |
 | ar, deb | yes | A static library with a list of symbols is left alone |

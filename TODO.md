@@ -19,8 +19,8 @@
 
 ## To be tried on the real thing
 
-- [ ] Cabinets in Windows' own Explorer and `expand`
-- [ ] Disk images in Hyper-V, VirtualBox, VMware and macOS
+- [x] Cabinets in Windows' own `expand`; iso, vhd and vhdx mounted by Windows
+- [ ] Disk images in VirtualBox, VMware and macOS
 - [ ] Replaced files in Nintendo DS, GameCube and Wwise archives, in a game
 - [ ] StarCraft II, World of Warcraft and Final Fantasy XIV from an installed game
 

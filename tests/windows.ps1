@@ -37,8 +37,8 @@ if (Test-Path $src) {
     $raw = [IO.File]::ReadAllBytes($src); [IO.File]::WriteAllBytes("$t\disk.img", $raw[0..($raw.Length - 513)])
     foreach ($k in @('vhdx', @()), @('vhd', @()), @('vhd', @('-mkind=fixed'))) {
         $f = "$t\d$($k[1].Count).$($k[0])"; & $r a $f disk.img @($k[1]) | Out-Null
-        try { $x = Mount-DiskImage $f -Access ReadOnly -PassThru | Get-Disk; $l = ($x | Get-Partition | Get-Volume).FileSystemLabel; Check "Windows mounts a $($k -join ' ') ($l)" ($x.Size -eq 64MB -and $l -contains 'R7ZDISK') }
-        catch { Check "Windows mounts a $($k -join ' '): $_" $false } finally { Dismount-DiskImage $f -ErrorAction SilentlyContinue | Out-Null }
+        try { $x = Mount-DiskImage $f -Access ReadOnly -PassThru | Get-Disk; $l = ($x | Get-Partition | Get-Volume).FileSystemLabel; Check "Windows mounts a $($k[0]) $($k[1]) ($l)" ($x.Size -eq 64MB -and $l -contains 'R7ZDISK') }
+        catch { Check "Windows mounts a $($k[0]) $($k[1]): $_" $false } finally { Dismount-DiskImage $f -ErrorAction SilentlyContinue | Out-Null }
     }
 } else { Write-Host 'skip  no disk could be made here' }
 
