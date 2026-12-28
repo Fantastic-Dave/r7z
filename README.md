@@ -181,7 +181,9 @@ Those that are planned are in [TODO.md](TODO.md).
 
     cargo build --release
 
-`crates/setup/pack.sh <r7z> <r7z-setup.exe> <folder> <installer>` puts a folder of programs behind the installer.
+`tools/package.sh <folder with the programs> <folder for the results>` makes the installer and the zip.
+
+GitHub tests every change on Linux and Windows (`.github/workflows`), and builds the downloads from the public source. To publish a version: raise `version` in `Cargo.toml`, write what is new in `CHANGELOG.md`, push, and press **Run workflow** under Actions > Release. `tests/windows.ps1` has Windows itself read cabinets, discs and disks made by r7z, and checks the installer and the file associations.
 
 Needs a current stable Rust. `cargo test --release` runs the round trips and the attack tests. `tests/interop.sh` and `tests/rar.sh` check both directions against real 7-Zip and RAR, `tests/forks.sh` does the same with 7-Zip ZS. `tests/games_write.py` writes and changes game archives, and with `VER` set has another program read them too. `tests/linuxfs.sh` compares Btrfs and XFS images with what Linux saw in them. The `tests/mk_*.py` scripts write samples of the other formats and `tests/samples.sh` unpacks and compares them. `tests/bench.py` compares speed and memory. See `SECURITY.md` for the audit and the fuzzer.
 

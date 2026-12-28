@@ -4,5 +4,7 @@
 set -e
 R=$(realpath "$1"); S=$(realpath "$2"); O=$(realpath -m "$4"); T=$(mktemp -d); cd "$3"
 "$R" a -mx=9 "$T/p.7z" * > /dev/null
-{ cat "$S" "$T/p.7z"; python3 -c "import sys,struct; sys.stdout.buffer.write(b'r7zSETUP'+struct.pack('<Q',int(sys.argv[1])))" "$(stat -c %s "$S")"; } > "$O"
+N=$(wc -c < "$S"); H=$(printf '%016x' "$N"); L=
+for i in 14 12 10 8 6 4 2 0; do L="$L\\x${H:$i:2}"; done
+{ cat "$S" "$T/p.7z"; printf "r7zSETUP$L"; } > "$O"
 rm -r "$T"

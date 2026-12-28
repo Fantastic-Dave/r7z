@@ -1,0 +1,24 @@
+# On every change: tests on Linux, and a full build with tests on Windows.
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustc --version
+      - run: cargo test --release --locked -p r7z-core -p r7zfm
+      - run: cargo build --release --locked
+  windows:
+    uses: ./.github/workflows/windows.yml

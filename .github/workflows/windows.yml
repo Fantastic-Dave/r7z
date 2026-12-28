@@ -1,0 +1,39 @@
+# Builds the Windows programs and tries them on Windows. Used by the other two.
+name: Windows build
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # No separate Visual C++ runtime to install.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Rust
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustc --version
+      - name: Test
+        shell: bash
+        run: cargo test --release --locked -p r7z-core -p r7zfm
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked
+      - name: Package
+        shell: bash
+        run: tools/package.sh target/release dist
+      - name: Try it on Windows
+        shell: pwsh
+        run: tests/windows.ps1 dist/r7z-setup-x64.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: r7z-windows-x64
+          path: |
+            dist/r7z-setup-x64.exe
+            dist/r7z-windows-x64.zip
+          if-no-files-found: error

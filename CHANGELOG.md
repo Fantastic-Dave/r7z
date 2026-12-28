@@ -1,0 +1,16 @@
+# Changes
+
+## 0.2.2
+
+- Built and tested by GitHub, on real Windows, from the public source
+- What each version brings is now listed here
+
+## 0.2.1
+
+- File associations redone: every format r7z opens can be chosen, 388 types in six groups
+- Types that no other program opens go to r7z at once
+- Types that Windows and other programs use too have a group of their own and are never ticked by themselves
+
+## 0.2.0
+
+- First public version, with the updater
