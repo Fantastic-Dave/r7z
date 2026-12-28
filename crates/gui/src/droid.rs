@@ -81,6 +81,17 @@ pub fn dark() -> Option<bool> {
     use android_activity::ndk::configuration::UiModeNight;
     Some(APP.get()?.config().ui_mode_night() == UiModeNight::Yes)
 }
+#[link(name = "log")]
+unsafe extern "C" {
+    fn __android_log_write(level: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+}
+/// Writes to the system's log, as an error.
+pub fn note(s: &str) {
+    if let Ok(t) = std::ffi::CString::new(s.replace('\0', " ")) {
+        // SAFETY: both texts end with a zero and outlive the call.
+        unsafe { __android_log_write(6, c"r7z".as_ptr(), t.as_ptr()) };
+    }
+}
 /// Colours the system's bars like the window.
 pub fn bars(dark: bool) {
     let _ = java(|e, me| e.call_method(me, "bars", "(Z)V", &[JValue::from(dark)])?.v());

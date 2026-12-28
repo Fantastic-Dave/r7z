@@ -61,8 +61,11 @@ say "unpacks to Download"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; pic 7-turned 4; alive "survives turning"; adb shell settings put system user_rotation 0
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $I/.Main > /dev/null; pic 8-again 3; alive "comes back"
 adb shell cmd uimode night yes; pic 9-dark 5; alive "goes dark"
-# A corner of the list must have turned dark, where the system can do so.
-[ "$(convert "$P/9-dark.png" -crop 20x20+40+$((H / 2)) -colorspace Gray -format "%[fx:mean<0.4]" info:)" = 1 ] || [ "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" -lt 29 ] || die "follows dark mode"
+# An empty spot of the list must have turned dark, where the system can do so (Android 10 and later).
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 29 ]; then
+    adb exec-out screencap > "$T/raw"; V=$(od -An -tu1 -j $((16 + 4 * (W * (H / 2) + 40))) -N1 "$T/raw" | tr -d ' ')
+    [ "$V" -lt 100 ] || die "follows dark mode: the list has brightness $V"; say "follows dark mode"
+fi
 # Android may take the window away at any time, and give it back later.
 adb shell cmd uimode night no; adb shell settings put global always_finish_activities 1; adb shell input keyevent KEYCODE_HOME; sleep 5
 adb shell am start -n $I/.Main > /dev/null; pic 10-afresh 6; alive "starts afresh after Android closed it"; adb shell settings put global always_finish_activities 0

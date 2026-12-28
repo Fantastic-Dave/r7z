@@ -9,6 +9,18 @@ public final class Main extends android.app.NativeActivity {
         nudge();
     }
 
+    /**
+     * Before Android 10 the system throws the surface away here, but only says so once the
+     * app is back in front, when Rust may already have drawn on what is no longer there.
+     */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            surfaceDestroyed(null);
+        }
+    }
+
     /** Turned, resized, or gone dark. */
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {

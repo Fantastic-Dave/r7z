@@ -35,12 +35,16 @@ pub fn nudge() {
 /// The app on a phone or tablet.
 #[cfg(target_os = "android")]
 pub fn android(a: android_activity::AndroidApp) {
+    std::panic::set_hook(Box::new(|p| droid::note(&p.to_string())));
     droid::start(&a);
     let o = eframe::NativeOptions { android_app: Some(a), ..Default::default() };
-    let _ = eframe::run_native("r7z", o, Box::new(move |cc| {
+    let r = eframe::run_native("r7z", o, Box::new(move |cc| {
         let _ = droid::CTX.set(cc.egui_ctx.clone());
         Ok(Box::new(app::App::new(cc, "", vec![])))
     }));
+    if let Err(e) = r {
+        droid::note(&format!("stopped: {e}"));
+    }
     // Android keeps the process, in which no second window can be made.
     std::process::exit(0);
 }
