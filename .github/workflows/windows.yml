@@ -26,7 +26,7 @@ jobs:
         run: cargo build --release --locked
       - name: Package
         shell: bash
-        run: tools/package.sh target/release dist
+        run: tools/package-windows.sh target/release dist
       - name: Try it on Windows
         shell: pwsh
         run: tests/windows.ps1 dist/r7z-setup-x64.exe

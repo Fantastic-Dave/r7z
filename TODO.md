@@ -11,6 +11,8 @@
 
 ## Later
 
+- [ ] macOS: open archives with a double click in Finder
+- [ ] macOS and Linux: copy and paste files with other programs, system icons, a Flatpak or AppImage
 - [ ] wim with LZX and LZMS, which are smaller than XPRESS
 - [ ] Updating archives in several volumes
 - [ ] Changing files inside a disk image in place
@@ -20,7 +22,7 @@
 ## To be tried on the real thing
 
 - [x] Cabinets in Windows' own `expand`; iso, vhd and vhdx mounted by Windows
-- [ ] Disk images in VirtualBox, VMware and macOS
+- [ ] Disk images in VirtualBox, VMware
 - [ ] Replaced files in Nintendo DS, GameCube and Wwise archives, in a game
 - [ ] StarCraft II, World of Warcraft and Final Fantasy XIV from an installed game
 

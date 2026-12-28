@@ -1,0 +1,78 @@
+# Builds the Linux and Mac programs and tries them there. Used by the other two.
+name: Linux and Mac builds
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        # An older system, so that the programs run on that and all later ones.
+        include:
+          - { os: ubuntu-22.04, arch: x64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustc --version
+      - run: cargo test --release --locked -p r7z-core -p r7zfm --lib --bins --tests
+      - run: cargo build --release --locked
+      - run: bash tools/package-linux.sh target/release dist "$ARCH"
+      - name: Install it and try it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy ./dist/r7z-linux-$ARCH.deb xvfb imagemagick libgl1-mesa-dri > /dev/null
+          bash tests/unix.sh /usr/bin
+          printf hello > hello.txt; r7z a hello.7z hello.txt README.md > /dev/null
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -s "-screen 0 1280x800x24" bash -c 'r7zfm hello.7z & sleep 15; import -window root window.png; kill -0 $! && kill $!'
+          sudo apt-get remove -qy r7z > /dev/null; ! command -v r7z
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: r7z-linux-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: window-linux-${{ matrix.arch }}
+          path: window.png
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin && rustc --version
+      - run: cargo test --release --locked -p r7z-core -p r7zfm --lib --bins --tests
+      - run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin -p r7z -p r7zfm -p r7z-sfx
+      - run: bash tools/package-mac.sh target/aarch64-apple-darwin/release target/x86_64-apple-darwin/release dist
+      - name: Try it
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/r7z" dist/r7z-macos.dmg
+          cp -R "$RUNNER_TEMP/r7z/r7z.app" /Applications/; hdiutil detach -quiet "$RUNNER_TEMP/r7z"
+          M=/Applications/r7z.app/Contents/MacOS; lipo -archs $M/r7zfm
+          bash tests/unix.sh $M
+          printf hello > hello.txt; $M/r7z a hello.7z hello.txt README.md > /dev/null
+          $M/r7zfm hello.7z & sleep 15; screencapture -x window.png || true; kill -0 $! && kill $!
+          open -a r7z; sleep 8; pgrep -x r7zfm; pkill -x r7zfm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: r7z-macos
+          path: dist/r7z-macos.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: window-macos
+          path: window.png
+          if-no-files-found: ignore

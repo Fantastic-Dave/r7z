@@ -156,8 +156,11 @@ pub fn dirs(sub: &str) -> Vec<PathBuf> {
     if cfg!(r7z_fuzz) {
         return vec![];
     }
-    let exe = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(sub)));
-    exe.into_iter().chain(home().map(|h| h.join(sub))).filter(|d| d.is_dir()).collect()
+    // The program may have been called through a link. In a Mac's app bundle
+    // its files are not beside it.
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok().and_then(|p| Some(p.parent()?.to_path_buf()));
+    let exe = exe.into_iter().flat_map(|d| [d.join(sub), d.join("../Resources").join(sub)]);
+    exe.chain(home().map(|h| h.join(sub))).filter(|d| d.is_dir()).collect()
 }
 fn remembered() -> Vec<PathBuf> {
     home().and_then(|h| std::fs::read_to_string(h.join("games.txt")).ok()).map_or(vec![], |t| t.lines().take(100).filter(|l| !l.is_empty()).map(PathBuf::from).collect())

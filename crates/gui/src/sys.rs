@@ -296,10 +296,37 @@ mod imp {
 mod imp {
     use super::*;
     pub fn drives() -> Vec<Drive> {
-        vec![Drive { path: "/".into(), name: "File system (/)".into(), total: 0, free: 0 }]
+        let mut v = vec![drive("/".into(), if cfg!(target_os = "macos") { "Macintosh HD" } else { "File system (/)" }.into())];
+        let user = std::env::var("USER").unwrap_or_default();
+        let places = if cfg!(target_os = "macos") { vec!["/Volumes".into()] } else { vec![format!("/media/{user}"), format!("/run/media/{user}"), "/mnt".into()] };
+        for d in places.iter().filter(|d| !d.ends_with("media/")).flat_map(std::fs::read_dir).flatten().flatten() {
+            let p = d.path();
+            // Only what is mounted there, and not the system disk again.
+            use std::os::unix::fs::MetadataExt;
+            let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+            if d.file_type().is_ok_and(|t| t.is_dir()) && dev(&p).is_some() && dev(&p) != p.parent().and_then(dev) {
+                v.push(drive(p, d.file_name().to_string_lossy().into_owned()));
+            }
+        }
+        v
+    }
+    fn drive(path: PathBuf, name: String) -> Drive {
+        use std::os::unix::ffi::OsStrExt;
+        let (mut total, mut free) = (0, 0);
+        if let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
+            // SAFETY: the path ends in a zero and the structure is plain data.
+            unsafe {
+                let mut s: libc::statvfs = std::mem::zeroed();
+                if libc::statvfs(c.as_ptr(), &mut s) == 0 {
+                    total = s.f_blocks as u64 * s.f_frsize as u64;
+                    free = s.f_bavail as u64 * s.f_frsize as u64;
+                }
+            }
+        }
+        Drive { path, name, total, free }
     }
     pub fn known(id: usize) -> Option<PathBuf> {
-        let p = PathBuf::from(std::env::var_os("HOME")?).join(["Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos"][id]);
+        let p = PathBuf::from(std::env::var_os("HOME")?).join(["Desktop", "Downloads", "Documents", "Pictures", "Music", if cfg!(target_os = "macos") { "Movies" } else { "Videos" }][id]);
         p.is_dir().then_some(p)
     }
     pub fn type_name(_: &str, _: bool) -> String {
@@ -329,7 +356,7 @@ mod imp {
     }
     pub fn clip_clear() {}
     pub fn font(names: &[&str]) -> Option<Vec<u8>> {
-        let d = ["/usr/share/fonts/truetype/open-sans", "/usr/share/fonts/open-sans", "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk", "/usr/share/fonts/noto"];
+        let d = ["/usr/share/fonts/truetype/open-sans", "/usr/share/fonts/open-sans", "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk", "/usr/share/fonts/noto", "/usr/share/fonts/truetype/dejavu", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"];
         names.iter().find_map(|n| d.iter().find_map(|d| std::fs::read(Path::new(d).join(n)).ok()))
     }
 }

@@ -24,11 +24,14 @@ jobs:
           grep -qx "## $v" CHANGELOG.md || { echo "::error::CHANGELOG.md says nothing about $v"; exit 1; }
           if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then echo "::error::v$v is out already. Raise the version in Cargo.toml first."; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-  build:
+  windows:
     needs: check
     uses: ./.github/workflows/windows.yml
+  unix:
+    needs: check
+    uses: ./.github/workflows/unix.yml
   publish:
-    needs: [check, build]
+    needs: [check, windows, unix]
     runs-on: ubuntu-latest
     # The only job that may write, and it runs none of the project's code.
     permissions:
@@ -39,15 +42,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: r7z-windows-x64
+          pattern: r7z-*
+          merge-multiple: true
           path: dist
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.check.outputs.version }}
         run: |
+          files=(dist/r7z-setup-x64.exe dist/r7z-windows-x64.zip dist/r7z-macos.dmg dist/r7z-linux-{x64,arm64}.{deb,tar.gz})
+          ls -l "${files[@]}"
           {
             awk -v h="## $V" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md
-            printf '\n`r7z-setup-x64.exe` installs it or updates an older version, `r7z-windows-x64.zip` works without installing. They are not signed, so SmartScreen may warn: choose "More info", then "Run anyway".\n'
+            echo; cat tools/which-file.md
           } > notes.md
-          gh release create "v$V" dist/r7z-setup-x64.exe dist/r7z-windows-x64.zip --target "$GITHUB_SHA" --title "r7z $V" --notes-file notes.md --latest
+          gh release create "v$V" "${files[@]}" --target "$GITHUB_SHA" --title "r7z $V" --notes-file notes.md --latest

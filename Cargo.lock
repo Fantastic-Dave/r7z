@@ -2816,6 +2816,7 @@ name = "r7zfm"
 version = "0.2.2"
 dependencies = [
  "eframe",
+ "libc",
  "open",
  "r7z-core",
  "raw-window-handle",

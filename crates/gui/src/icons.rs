@@ -335,3 +335,13 @@ pub fn app_icon(n: usize) -> Vec<u8> {
     }
     v
 }
+
+#[cfg(test)]
+mod tests {
+    /// Writes the picture for the packages: `ICON=file cargo test icon -- --ignored`
+    #[test]
+    #[ignore]
+    fn icon() {
+        std::fs::write(std::env::var("ICON").unwrap(), super::app_icon(1024)).unwrap();
+    }
+}

@@ -205,7 +205,7 @@ impl App {
     fn general(&mut self, ui: &mut Ui, s: &mut Settings) {
         let l = &mut self.look;
         card(ui, "Theme", "", |ui| {
-            if select(ui, "theme", &mut l.theme, &[(ThemePreference::System, "Same as Windows"), (ThemePreference::Light, "Light"), (ThemePreference::Dark, "Dark")]) {
+            if select(ui, "theme", &mut l.theme, &[(ThemePreference::System, if cfg!(windows) { "Same as Windows" } else { "Same as the system" }), (ThemePreference::Light, "Light"), (ThemePreference::Dark, "Dark")]) {
                 ui.ctx().set_theme(l.theme);
             }
         });

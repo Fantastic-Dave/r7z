@@ -271,6 +271,7 @@ fn write_opts(a: &Args, kind: &str) -> Result<WriteOpts> {
 }
 fn sfx_stub(name: &str) -> Result<Vec<u8>> {
     let exe = std::env::current_exe()?;
+    let exe = if cfg!(unix) { exe.canonicalize()? } else { exe };
     let dir = exe.parent().unwrap_or(Path::new("."));
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let n = if name.is_empty() { "r7z-sfx" } else { name };

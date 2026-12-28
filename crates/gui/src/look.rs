@@ -81,7 +81,7 @@ pub fn font(size: f32) -> FontId {
 }
 pub fn setup(ctx: &Context) {
     let mut f = FontDefinitions::default();
-    for (name, files) in [("text", ["segoeui.ttf", "OpenSans-Regular.ttf", "NotoSans-Regular.ttf"]), ("heavy", ["seguisb.ttf", "OpenSans-SemiBold.ttf", "NotoSans-SemiBold.ttf"])] {
+    for (name, files) in [("text", ["segoeui.ttf", "OpenSans-Regular.ttf", "NotoSans-Regular.ttf", "SFNS.ttf", "Arial.ttf", "DejaVuSans.ttf"]), ("heavy", ["seguisb.ttf", "OpenSans-SemiBold.ttf", "NotoSans-SemiBold.ttf", "SFNS.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"])] {
         if let Some(d) = sys::font(&files) {
             f.font_data.insert(name.into(), Arc::new(FontData::from_owned(d)));
         }
@@ -162,7 +162,7 @@ impl Scripts {
             }
         }
         // Japanese comes with characters of its own shape.
-        let files: [&[&str]; 3] = [&["msyh.ttc", "simsun.ttc", "NotoSansCJK-Regular.ttc"], &["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc"], &["malgun.ttf", "NotoSansCJK-Regular.ttc"]];
+        let files: [&[&str]; 3] = [&["msyh.ttc", "simsun.ttc", "NotoSansCJK-Regular.ttc", "PingFang.ttc", "Hiragino Sans GB.ttc", "STHeiti Light.ttc"], &["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc", "ヒラギノ角ゴシック W3.ttc", "Hiragino Sans GB.ttc"], &["malgun.ttf", "NotoSansCJK-Regular.ttc", "AppleSDGothicNeo.ttc"]];
         for i in [1, 0, 2] {
             if want[i] && !std::mem::replace(&mut self.0[i], true) {
                 if let Some(d) = sys::font(files[i]) {

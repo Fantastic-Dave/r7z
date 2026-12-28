@@ -1,6 +1,6 @@
 #!/bin/bash
 # Puts the finished Windows programs into an installer and a zip.
-# usage: tools/package.sh <folder with the programs> <folder for the results> [r7z that runs here]
+# usage: tools/package-windows.sh <folder with the programs> <folder for the results> [r7z that runs here]
 set -e
 T=$(realpath "$1"); mkdir -p "$2"; O=$(realpath "$2"); R=$(realpath "${3:-$1/r7z.exe}"); cd "$(dirname "$0")/.."
 D=$O/r7z-windows-x64

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=r7z
+GenericName=Archive Manager
+Comment=Opens and makes archives
+Exec=r7zfm %f
+Icon=r7z
+Terminal=false
+Categories=Utility;Archiving;Compression;
+MimeType=application/x-7z-compressed;application/zip;application/vnd.rar;application/x-rar;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/gzip;application/x-bzip;application/x-bzip2;application/x-xz;application/x-lzma;application/zstd;application/x-lz4;application/x-lzip;application/x-lzop;application/x-cpio;application/x-archive;application/vnd.ms-cab-compressed;application/x-arj;application/x-lha;application/x-ace;application/x-alz;application/x-stuffit;application/x-zoo;application/x-xar;application/x-ms-wim;application/x-cd-image;application/vnd.efi.iso;application/x-rpm;application/x-apple-diskimage;application/vnd.squashfs;
+StartupWMClass=r7z
