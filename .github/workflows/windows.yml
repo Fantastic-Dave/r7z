@@ -20,7 +20,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable && rustc --version
       - name: Test
         shell: bash
-        run: cargo test --release --locked -p r7z-core -p r7zfm
+        run: cargo test --release --locked -p r7z-core -p r7zfm --lib --bins --tests
       - name: Build
         shell: bash
         run: cargo build --release --locked
