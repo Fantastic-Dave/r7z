@@ -32,7 +32,7 @@ jobs:
           bash tests/unix.sh /usr/bin
           printf hello > hello.txt; r7z a hello.7z hello.txt README.md > /dev/null
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -s "-screen 0 1280x800x24" bash -c 'r7zfm hello.7z & sleep 15; import -window root window.png; kill -0 $! && kill $!'
-          sudo apt-get remove -qy r7z > /dev/null; ! command -v r7z
+          sudo apt-get remove -qy r7z > /dev/null; test ! -e /usr/bin/r7z
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: r7z-linux-${{ matrix.arch }}
