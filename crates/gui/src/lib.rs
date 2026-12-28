@@ -70,7 +70,16 @@ fn run() -> eframe::Result {
                 let had = shell::associated().0;
                 // The first choice of older versions was nobody's own.
                 let plain = had.is_empty() || had.len() == types::OLD.len() && had.iter().all(|t| types::OLD.contains(&&**t));
-                let v = if !on { vec![] } else if plain { types::usual().map(String::from).collect() } else { had };
+                // Types named after the option are set in place of the usual ones.
+                let named: Vec<String> = files.iter().filter_map(|f| f.to_str()).map(|f| f.trim_start_matches('.').to_lowercase()).filter(|f| types::all().any(|t| t.0 == f)).collect();
+                let v = if !on {
+                    vec![]
+                } else if !named.is_empty() {
+                    named
+                } else if cfg!(target_os = "macos") {
+                    // There, r7z has types from the start that nobody else opens.
+                    types::usual().map(String::from).chain(had.into_iter().filter(|t| !types::usual().any(|u| u == t))).collect()
+                } else if plain { types::usual().map(String::from).collect() } else { had };
                 shell::associate(&v)
             };
             let r = match verb.rsplit('-').next() {

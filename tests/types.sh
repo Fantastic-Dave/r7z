@@ -14,9 +14,12 @@ double() {
     for _ in $(seq 30); do sleep 1; grep -qs "recent=.*/$1" -r "$S" && return 0; done; return 1
 }
 stop() { pkill -x r7zfm; sleep 2; }
+if mac; then /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${F%/Contents/*}"; sleep 3; fi
 echo "before: zip $(who zip), 7z $(who 7z), uha $(who uha), pdf $(who pdf)"
 [ "$(who uha)" = "r7z r7z" ]; check "a type nobody else has opens with r7z once installed" $?
 if ! mac; then gio info -a standard::content-type rare.uha | grep -q application/x-r7z-uha; check "the system knows a rare type" $?; fi
+[[ "$(who dat) $(who config)" != *r7z* ]]; check "leaves shared types alone" $?
+"$F" --register-types dat config zip; [ "$(who dat) $(who config) $(who zip)" = "r7z r7z r7z r7z r7z r7z" ]; check "opens a shared type once it is chosen" $?; "$F" --unregister-types
 Z=$(who zip); P=$(who pdf)
 time "$F" --register-types; check "sets the types" $?
 "$F" --print-openers > all; n=$(awk -F '\t' '$2 == "r7z"' all | wc -l); echo "$n types open with r7z"; [ "$n" -gt 300 ]; check "hundreds of types" $?

@@ -163,7 +163,8 @@ pub fn mac_types() -> String {
             let n = g.types[i..].iter().take_while(|t| t.1 == name).count();
             let (rest, own): (Vec<&str>, Vec<&str>) = g.types[i..i + n].iter().map(|t| t.0).partition(|e| g.shared || types::MAC.contains(e));
             one(name, "Default", &own);
-            one(name, "Alternate", &rest);
+            // Shared types are only named: r7z opens them once they are chosen.
+            one(name, if g.shared { "None" } else { "Alternate" }, &rest);
             i += n;
         }
     }
