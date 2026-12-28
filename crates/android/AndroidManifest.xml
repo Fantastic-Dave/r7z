@@ -111,6 +111,7 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+        <activity android:name=".Again" android:exported="false" android:process=":again" android:excludeFromRecents="true" android:taskAffinity="io.github.fantasticdave.r7z.again" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider android:name=".Files" android:authorities="io.github.fantasticdave.r7z.files" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

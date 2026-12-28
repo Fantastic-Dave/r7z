@@ -9,12 +9,33 @@ public final class Main extends android.app.NativeActivity {
         nudge();
     }
 
+    private final long since = android.os.SystemClock.elapsedRealtime();
+
     /**
      * The Rust side cannot let go of its window and take another, and Android
-     * would wait for that for ever. A new process starts afresh instead.
+     * would wait for that for ever. A new process starts afresh instead: when
+     * the person comes back, or at once if he never left.
      */
     @Override
     protected void onDestroy() {
+        if (isChangingConfigurations()) {
+            // Not for ever, should it happen again right after each start.
+            boolean quick = android.os.SystemClock.elapsedRealtime() - since < 10000;
+            int n = quick ? getIntent().getIntExtra("again", 0) + 1 : 1;
+            if (n <= 5) {
+                android.content.Intent i = new android.content.Intent(getIntent());
+                i.setClass(this, Main.class).putExtra("again", n);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(new android.content.Intent(this, Again.class).putExtra("intent", i).putExtra("pid", android.os.Process.myPid())
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                try {
+                    // The helper ends this process, once it is there.
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    // Then it ends now.
+                }
+            }
+        }
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 

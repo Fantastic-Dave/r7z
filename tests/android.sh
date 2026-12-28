@@ -1,9 +1,12 @@
 #!/bin/bash
 # Tries the app on a running emulator. usage: android.sh <signed apk> <r7z for this computer> <folder for pictures>
-set -e
+set -e; trap 'echo "::error::stopped at line $LINENO"; adb exec-out screencap -p > "$P/failed.png"' ERR
 A=$1; R=$2; P=$3; I=io.github.fantasticdave.r7z; D=/sdcard/Download; T=$(mktemp -d); mkdir -p "$P"
+adb() { timeout 60 "$(type -P adb)" "$@"; } # nothing here may hang
 say() { echo "ok    $1"; }; die() {
     echo "::error::$1"; adb exec-out screencap -p > "$P/failed.png"; adb root > /dev/null 2>&1; sleep 4; local p; p=$(adb shell pidof $I | tr -d '\r')
+    echo "--- why windows came and went"; adb logcat -d -b events | grep -E "wm_(relaunch|destroy|finish|restart|create).*r7z|am_(kill|proc_died|proc_start|crash).*r7z" | tail -20
+    adb logcat -d | grep -E "Config changes|r7z" | cut -c1-260 | tail -40; [ -n "$p" ] || exit 1
     # What each thread waits for, and what the app has said
     adb shell "timeout 60 debuggerd -b $p" 2> /dev/null | grep -A28 -E '^"(android_main|main|ntasticdave)' | cut -c1-200 | head -90
     adb logcat -d --pid="$p" | cut -c1-240 | tail -60; adb logcat -d -b crash | tail -40; exit 1
@@ -20,7 +23,7 @@ alive() {
 # Slow emulators have the system complain about its own parts.
 adb shell settings put global hide_error_dialogs 1
 adb install -r "$A" > /dev/null; say "installs"
-adb logcat -c; adb shell am start -W -n $I/.Main > /dev/null; pic 1-access 6; alive "starts and asks for the files"
+adb logcat -c; adb shell am start -W -n $I/.Main > /dev/null; pic 1-access 10; alive "starts and asks for the files"
 # Through the real question: Continue, then what Android asks.
 tap() { # the middle of the part of the screen with this text
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null; local b
