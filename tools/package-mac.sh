@@ -6,7 +6,7 @@ S=$(cd "$1"; pwd); I=$(cd "$2"; pwd); mkdir -p "$3"; O=$(cd "$3"; pwd); cd "$(di
 V=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
 H=$S; [ "$(uname -m)" = arm64 ] || H=$I # the one that runs here
 W=$(mktemp -d); C=$W/disk/r7z.app/Contents; mkdir -p "$C/MacOS" "$C/Resources/names"
-for p in r7z r7zfm r7z-sfx; do lipo -create "$S/$p" "$I/$p" -output "$C/MacOS/$p"; done
+for p in r7z r7zfm r7z-sfx; do cp "$S/$p" "$C/MacOS/$p"; done
 cp assets/names/*.zst "$C/Resources/names/"; cp README.md THIRD-PARTY.txt LICENSE-*.txt "$C/Resources/"
 # Icons on a Mac have some room around them.
 mkdir "$W/r7z.iconset"; sips -z 824 824 assets/r7z.png --out "$W/s.png" > /dev/null; sips -p 1024 1024 "$W/s.png" --out "$W/l.png" > /dev/null
