@@ -380,7 +380,11 @@ impl Types {
     pub fn new() -> Types {
         let have: std::collections::HashSet<String> = shell::associated().0.into_iter().collect();
         let was: BTreeSet<_> = types::all().map(|t| t.0).filter(|t| have.contains(*t)).collect();
-        let on = if was.is_empty() { types::usual().collect() } else { was.clone() };
+        let mut on = was.clone();
+        // Nothing chosen yet. A Mac gives r7z what nobody else opens by itself.
+        if was.is_empty() || cfg!(target_os = "macos") && !["zip", "7z", "gz", "tar"].iter().any(|t| was.contains(t)) {
+            on.extend(types::usual());
+        }
         Types { on, was, now: Default::default(), coming: None, asked: -10.0, find: String::new(), group: 0, done: false, said: String::new() }
     }
     fn ask(&mut self, ctx: &Context) {
