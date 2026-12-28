@@ -64,7 +64,7 @@ mod reg {
     use std::io;
     use winreg::enums::*;
     use winreg::RegKey;
-    use windows_sys::Win32::UI::Shell::{AssocQueryStringW, SHChangeNotify, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+    use windows_sys::Win32::UI::Shell::{AssocQueryStringW, SHChangeNotify, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
     fn set(k: &str, name: &str, v: &str) -> io::Result<()> {
         RegKey::predef(HKEY_CURRENT_USER).create_subkey(format!("Software\\Classes\\{k}"))?.0.set_value(name, &v)
@@ -236,7 +236,9 @@ mod reg {
             if r == 0 { String::from_utf16_lossy(&b[..(n as usize).clamp(1, b.len()) - 1]) } else { String::new() }
         };
         let id = ask(ASSOCSTR_PROGID);
-        (ask(ASSOCSTR_FRIENDLYAPPNAME), id.starts_with("r7z."))
+        // Chosen under "Open with", it goes by the program instead of the type.
+        let us = id.starts_with("r7z.") || std::env::current_exe().is_ok_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&ask(ASSOCSTR_EXECUTABLE)));
+        (ask(ASSOCSTR_FRIENDLYAPPNAME), us)
     }
     /// Windows' page where the person chooses. Older versions of Windows 10
     /// and 11 show the list of all programs instead of r7z's own page.
