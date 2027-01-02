@@ -2,7 +2,7 @@
 //! KDE, Xfce and the others share: a menu entry that lists MIME types, names
 //! for the types the system does not know, and the choice in mimeapps.list.
 use crate::{kinds, types};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 

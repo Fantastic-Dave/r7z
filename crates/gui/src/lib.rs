@@ -123,10 +123,11 @@ fn run() -> eframe::Result {
         },
     }
     let small = !matches!(&*verb, "" | "--open" | "--updated");
-    let size = if small { [590.0, match &*verb { "--add" => 600.0, "--hash" => 440.0, _ => 330.0 }] } else { app::window_size() };
+    // Near what it will be: the window then takes the size of its dialog.
+    let size = if small { match &*verb { "--add" => [560.0, 480.0], "--extract" => [400.0, 240.0], _ => [492.0, 192.0] } } else { app::window_size() };
     let icon = icons::app_icon(64);
     let o = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size(if small { [420.0, 260.0] } else if sys::touch() { [320.0, 360.0] } else { [520.0, 360.0] }).with_decorations(small).with_title("r7z").with_icon(egui::IconData { rgba: icon, width: 64, height: 64 }).with_drag_and_drop(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size(if small { [280.0, 120.0] } else if sys::touch() { [320.0, 360.0] } else { [520.0, 360.0] }).with_decorations(small).with_title("r7z").with_icon(egui::IconData { rgba: icon, width: 64, height: 64 }).with_drag_and_drop(true),
         centered: true,
         ..Default::default()
     };

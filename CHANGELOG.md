@@ -7,6 +7,7 @@
 - Built and tested by GitHub, on the real systems, from the public source. Windows itself was seen to unpack r7z's cabinets, mount its iso, vhd and vhdx images and open files with it
 - File associations on every system: Settings > File types on Windows, macOS and Linux, and a switch for each group of types on Android
 - On a Mac, a double click in Finder opens archives in r7z; each goes to a tab of the same window
+- Every dialog is as large as what is in it, also in the windows opened from Explorer's menu
 - What each version brings is now listed here
 
 ## 0.2.1

@@ -78,6 +78,8 @@ enum Clip {
     Items { arc: SharedArc, pw: std::sync::Arc<PwCell>, items: Vec<usize>, strip: String, from: Option<PathBuf> },
 }
 struct ExtractDlg {
+    /// How wide the dialog is; 0 at first.
+    wide: f32,
     out: String,
     paths: bool,
     overwrite: Overwrite,
@@ -91,6 +93,8 @@ enum What {
     Files(Vec<PathBuf>),
 }
 struct AddDlg {
+    /// How wide the dialog is; 0 at first.
+    wide: f32,
     path: String,
     kind: usize,
     level: usize,
@@ -1190,11 +1194,11 @@ impl App {
         let c = j.ctl.clone();
         let mut s = c.st.lock().unwrap_or_else(|e| e.into_inner());
         let ask = s.ask.take();
-        modal("job", ctx).show(ctx, |ui| {
-            ui.set_width(440.0_f32.min(ctx.content_rect().width() - 40.0));
+        let r = modal("job", ctx).show(ctx, |ui| {
             match ask {
                 Some(Ask::Password(tx)) => {
                     let hint = r7z_core::fmt::keys::HINT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    fit(ui, 340.0, 480.0, hint.as_deref().map(|h| text_width(ui, h)));
                     ui.heading(if hint.is_some() { "Key needed" } else { "Password needed" });
                     ui.add_space(6.0);
                     if let Some(h) = &hint {
@@ -1219,12 +1223,14 @@ impl App {
                     }
                 }
                 Some(Ask::Overwrite { path, new, old, reply }) => {
+                    let d = |v: (Option<u64>, Option<u64>)| format!("{} bytes, {}", v.0.map_or("?".into(), group), v.1.map_or("no date".into(), fmt_time));
+                    let name = path.display().to_string();
+                    fit(ui, 370.0, 560.0, [text_width(ui, &name), text_width(ui, "Already there") + 16.0 + text_width(ui, &d(old)).max(text_width(ui, &d(new)))]);
                     ui.heading("Replace this file?");
                     ui.add_space(4.0);
-                    ui.add(Label::new(path.display().to_string()).wrap());
+                    ui.add(Label::new(name).wrap());
                     ui.add_space(4.0);
-                    let d = |v: (Option<u64>, Option<u64>)| format!("{} bytes, {}", v.0.map_or("?".into(), group), v.1.map_or("no date".into(), fmt_time));
-                    Grid::new("ov").num_columns(2).show(ui, |ui| {
+                    Grid::new("ov").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                         ui.label("Already there");
                         ui.label(d(old));
                         ui.end_row();
@@ -1234,13 +1240,17 @@ impl App {
                     });
                     ui.add_space(8.0);
                     let mut a = None;
-                    ui.horizontal_wrapped(|ui| {
-                        for (t, v) in [("Replace", Answer::Yes), ("Replace all", Answer::YesAll), ("Skip", Answer::No), ("Skip all", Answer::NoAll), ("Keep both", Answer::Rename), ("Stop", Answer::Quit)] {
-                            if ui.button(t).clicked() {
-                                a = Some(v);
+                    let w = (ui.available_width() - 16.0) / 3.0;
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    for line in [[("Replace", Answer::Yes), ("Skip", Answer::No), ("Keep both", Answer::Rename)], [("Replace all", Answer::YesAll), ("Skip all", Answer::NoAll), ("Stop", Answer::Quit)]] {
+                        ui.horizontal(|ui| {
+                            for (t, v) in line {
+                                if ui.add_sized([w, 32.0], Button::new(t)).clicked() {
+                                    a = Some(v);
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     match a {
                         Some(a) => {
                             let _ = reply.send(a);
@@ -1249,6 +1259,8 @@ impl App {
                     }
                 }
                 None => {
+                    // One width throughout: the texts change all the time.
+                    fit(ui, 460.0, 460.0, []);
                     ui.heading(&j.title);
                     ui.add_space(4.0);
                     ui.add(Label::new(RichText::new(if s.file.is_empty() { " " } else { &s.file })).truncate());
@@ -1262,7 +1274,7 @@ impl App {
                     ui.add(b);
                     let t = j.t0.elapsed().as_secs_f64();
                     let left = if f > 0.02 && t > 1.0 { format!("about {} left", span(t / f as f64 - t)) } else { String::new() };
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(format!("{} of {}", human(s.done), human(s.total)));
                         ui.separator();
                         ui.label(format!("{}/s", human((s.done as f64 / t.max(0.2)) as u64)));
@@ -1278,17 +1290,18 @@ impl App {
                     }
                     ui.add_space(8.0);
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if ui.add_enabled(!s.cancel, Button::new(if s.cancel { "Stopping" } else { "Cancel" })).clicked() {
+                        if ui.add_enabled_ui(!s.cancel, |ui| ui.add_sized([112.0, 32.0], Button::new(if s.cancel { "Stopping" } else { "Cancel" })).clicked()).inner {
                             s.cancel = true;
                             s.paused = false;
                         }
-                        if ui.button(if s.paused { "Continue" } else { "Pause" }).clicked() {
+                        if ui.add_sized([112.0, 32.0], Button::new(if s.paused { "Continue" } else { "Pause" })).clicked() {
                             s.paused = !s.paused;
                         }
                     });
                 }
             }
         });
+        shrink(ctx, r.response.rect);
     }
 
     // ---------------------------------------------------------- dialogs
@@ -1299,10 +1312,10 @@ impl App {
         let esc = ctx.input(|i| i.key_pressed(Key::Escape));
         let enter = ctx.input(|i| i.key_pressed(Key::Enter));
         let r = modal("dlg", ctx).show(ctx, |ui| {
-            ui.set_max_height(ctx.content_rect().height() - 60.0);
+            ui.set_max_height(room(ctx).y);
             match &mut d {
                 Dlg::Message { title, text } => {
-                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 44.0));
+                    fit(ui, 280.0, 520.0, [heading_width(ui, title), text_width(ui, text)]);
                     ui.heading(&*title);
                     ui.add_space(4.0);
                     ScrollArea::vertical().max_height(320.0).show(ui, |ui| ui.add(Label::new(&*text).wrap().selectable(true)));
@@ -1311,18 +1324,36 @@ impl App {
                     }
                 }
                 Dlg::Text { title, rows } => {
-                    ui.set_width(560.0_f32.min(ctx.content_rect().width() - 44.0));
+                    let mono = |k: &str| ["SHA", "CRC", "XXH", "BLAKE"].iter().any(|h| k.starts_with(h)) || title.starts_with("SHA");
+                    let value = |k: &str, v: &str| if mono(k) { RichText::new(v).monospace().size(12.0) } else { RichText::new(v) };
+                    // Names of files can be on the left, as in lists of checksums.
+                    let key = rows.iter().take(500).map(|r| text_width(ui, &r.0)).fold(0.0, f32::max).ceil().min(room(ctx).x * 0.4);
+                    let wide = rows.iter().take(500).map(|r| if mono(&r.0) { mono_width(ui, &r.1) } else { text_width(ui, &r.1) }).fold(0.0, f32::max);
+                    const GAP: f32 = 20.0;
+                    const SIDE: f32 = 8.0;
+                    fit(ui, 280.0, 720.0, [heading_width(ui, title), key + GAP + wide + 2.0 * SIDE]);
                     ui.heading(&*title);
-                    ui.add_space(4.0);
-                    ScrollArea::both().max_height((ctx.content_rect().height() - 180.0).max(120.0)).show(ui, |ui| {
-                        Grid::new("props").num_columns(2).striped(true).spacing([18.0, 5.0]).show(ui, |ui| {
-                            for (k, v) in rows.iter() {
-                                ui.label(k);
-                                let mono = k.starts_with("SHA") || k.starts_with("CRC") || k.starts_with("XXH") || k.starts_with("BLAKE") || title.starts_with("SHA");
-                                ui.add(Label::new(if mono { RichText::new(v).monospace().size(12.0) } else { RichText::new(v) }).selectable(true));
-                                ui.end_row();
+                    ui.add_space(6.0);
+                    ScrollArea::vertical().max_height((room(ctx).y - 120.0).max(120.0)).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let full = ui.available_width();
+                        for (n, (k, v)) in rows.iter().enumerate() {
+                            let back = ui.painter().add(Shape::Noop);
+                            let r = Frame::NONE.inner_margin(Margin::symmetric(SIDE as i8, 6)).show(ui, |ui| {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = GAP;
+                                    ui.allocate_ui_with_layout(vec2(key, 0.0), Layout::top_down(Align::Min), |ui| {
+                                        ui.set_width(key);
+                                        ui.add(Label::new(k).truncate());
+                                    });
+                                    ui.add(Label::new(value(k, v)).wrap().selectable(true));
+                                });
+                            });
+                            if n % 2 == 1 {
+                                let r = Rect::from_min_size(r.response.rect.min, vec2(full, r.response.rect.height()));
+                                ui.painter().set(back, Shape::rect_filled(r, 4.0, ui.visuals().faint_bg_color));
                             }
-                        });
+                        }
                     });
                     ui.add_space(8.0);
                     let (c, x) = buttons(ui, "Copy", "Close");
@@ -1334,7 +1365,7 @@ impl App {
                     }
                 }
                 Dlg::About => {
-                    ui.set_width(420.0_f32.min(ctx.content_rect().width() - 40.0));
+                    fit(ui, 280.0, 420.0, [420.0]);
                     ui.heading(format!("r7z {}", env!("CARGO_PKG_VERSION")));
                     ui.label("A file archiver written in Rust, after 7-Zip by Igor Pavlov.");
                     ui.label("Not made or endorsed by the 7-Zip project.");
@@ -1350,7 +1381,9 @@ impl App {
                     }
                 }
                 Dlg::Delete(v) => {
-                    ui.set_width(400.0_f32.min(ctx.content_rect().width() - 40.0));
+                    let what = if self.levels.is_empty() { if sys::touch() { "This cannot be undone." } else { "Deleted files go to the recycle bin." } } else { "This cannot be undone: the archive is rewritten without it." };
+                    let wide = v.iter().take(6).map(|n| text_width(ui, n)).fold(text_width(ui, what), f32::max);
+                    fit(ui, 280.0, 520.0, [wide]);
                     ui.heading(if v.len() == 1 { "Delete this item?".to_string() } else { format!("Delete {} items?", v.len()) });
                     ui.add_space(4.0);
                     for n in v.iter().take(6) {
@@ -1360,7 +1393,7 @@ impl App {
                         ui.label(format!("and {} more", v.len() - 6));
                     }
                     ui.add_space(4.0);
-                    ui.label(if self.levels.is_empty() { if sys::touch() { "This cannot be undone." } else { "Deleted files go to the recycle bin." } } else { "This cannot be undone: the archive is rewritten without it." });
+                    ui.label(what);
                     let (y, n) = buttons(ui, "Delete", "Cancel");
                     if y || enter {
                         act = Some(Box::new(|a, c| a.delete(c)));
@@ -1370,7 +1403,7 @@ impl App {
                     }
                 }
                 Dlg::Launch(k, n) => {
-                    ui.set_width(420.0_f32.min(ctx.content_rect().width() - 40.0));
+                    fit(ui, 280.0, 460.0, [460.0]);
                     ui.heading("Run this program?");
                     ui.add_space(4.0);
                     ui.label(format!("{n} can run code on this computer. Open it only if you trust where the archive came from."));
@@ -1384,7 +1417,11 @@ impl App {
                     }
                 }
                 Dlg::Extract(x) => {
-                    ui.set_width(480.0_f32.min(ctx.content_rect().width() - 44.0));
+                    // Made for the folder it starts with, and the same while that is changed.
+                    if x.wide == 0.0 {
+                        x.wide = text_width(ui, &x.out) + PICK;
+                    }
+                    fit(ui, 360.0, 600.0, [x.wide]);
                     ui.heading("Extract");
                     ui.add_space(4.0);
                     ui.label("To folder");
@@ -1447,14 +1484,17 @@ impl App {
                     }
                 }
                 Dlg::Add(x) => {
-                    ui.set_width(540.0_f32.min(ctx.content_rect().width() - 44.0));
+                    if x.wide == 0.0 {
+                        x.wide = (text_width(ui, &x.path) + PICK).min(600.0);
+                    }
+                    fit(ui, 380.0, 640.0, [x.wide]);
                     ui.heading("Compress");
                     ui.add_space(4.0);
                     let old = x.kind;
                     path_row(ui, &mut x.path, true, |p| sys::save_file(p));
                     ui.add_space(6.0);
-                    ScrollArea::vertical().max_height(ctx.content_rect().height() - 210.0).show(ui, |ui| {
-                        Grid::new("ad").num_columns(if sys::touch() { 2 } else { 4 }).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
+                    ScrollArea::vertical().max_height(room(ctx).y - 150.0).show(ui, |ui| {
+                        let g = Grid::new("ad").num_columns(if sys::touch() { 2 } else { 4 }).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
                             // Phones have room for one pair a line.
                             let fold = |ui: &mut Ui| if sys::touch() { ui.end_row() };
                             ui.label("Format");
@@ -1524,9 +1564,14 @@ impl App {
                             combo(ui, "u", &mut x.mode, &["Add and replace", "Update older", "Freshen existing", "Synchronise"]);
                             fold(ui);
                             ui.label("Volume size");
-                            ui.add_enabled(x.kind == 0 || x.kind == 1, edit(&mut x.volume).hint_text("for example 100m").desired_width(120.0));
+                            ui.add_enabled(x.kind == 0 || x.kind == 1, edit(&mut x.volume).hint_text("for example 100m").desired_width(160.0));
                             ui.end_row();
                         });
+                        // Some formats have more to set than others. It grows for those, and stays.
+                        if g.response.rect.width() > x.wide {
+                            x.wide = g.response.rect.width();
+                            ui.ctx().request_repaint();
+                        }
                         ui.add_space(6.0);
                         if KINDS[x.kind].kind == "Par2" {
                             x.delete = false;
@@ -1544,7 +1589,7 @@ impl App {
                             return;
                         }
                         ui.add_enabled_ui(x.kind < 2, |ui| {
-                            Grid::new("pw").num_columns(2).min_col_width(60.0).spacing([12.0, 7.0]).show(ui, |ui| {
+                            Grid::new("pw").num_columns(2).min_col_width(text_width(ui, "Dictionary").max(60.0)).spacing([12.0, 7.0]).show(ui, |ui| {
                                 ui.label("Password");
                                 ui.add(edit(&mut x.pw).password(!x.show).desired_width(260.0));
                                 ui.end_row();
@@ -1596,6 +1641,7 @@ impl App {
                 }
             }
         });
+        shrink(ctx, r.response.rect);
         if esc || r.should_close() && !matches!(d, Dlg::Add(_)) {
             keep = false;
             act = None;
@@ -1769,6 +1815,49 @@ fn modal(id: &'static str, ctx: &Context) -> Modal {
     }
     m.frame(Frame::window(&ctx.global_style()).inner_margin(24).corner_radius(8))
 }
+/// What a path's field needs beside the text: its edges and "Browse...".
+const PICK: f32 = 124.0;
+/// How much room a dialog has, edges not counted.
+fn room(ctx: &Context) -> Vec2 {
+    if ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+        // The window follows the dialog, so the screen is the limit.
+        return ctx.input(|i| i.viewport().monitor_size).filter(|m| m.x > 400.0 && m.y > 300.0).unwrap_or(vec2(1024.0, 720.0)) * 0.85;
+    }
+    ctx.content_rect().size() - vec2(44.0, 60.0)
+}
+/// Makes a dialog as wide as its widest part, within limits. Phones have no
+/// room to spare, so there it takes all.
+fn fit(ui: &mut Ui, least: f32, most: f32, parts: impl IntoIterator<Item = f32>) {
+    let w = parts.into_iter().fold(least, f32::max).ceil().min(most);
+    ui.set_width(if sys::touch() { most } else { w }.min(room(ui.ctx()).x));
+}
+fn width_as(ui: &Ui, s: &str, f: FontId) -> f32 {
+    // Enough to know that a long text takes all there is.
+    let s = s.lines().take(200).map(|l| l.chars().take(300).collect::<String>()).collect::<Vec<_>>().join("\n");
+    ui.painter().layout_no_wrap(s, f, Color32::WHITE).size().x + 1.0
+}
+fn text_width(ui: &Ui, s: &str) -> f32 {
+    width_as(ui, s, TextStyle::Body.resolve(ui.style()))
+}
+fn heading_width(ui: &Ui, s: &str) -> f32 {
+    width_as(ui, s, TextStyle::Heading.resolve(ui.style()))
+}
+fn mono_width(ui: &Ui, s: &str) -> f32 {
+    width_as(ui, s, FontId::monospace(12.0))
+}
+/// A window with nothing but a dialog in it gets the dialog's size.
+fn shrink(ctx: &Context, r: Rect) {
+    if !ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let (id, size) = (Id::unique("shrink"), r.size().ceil());
+    // Once for each size: after that, the window is the person's to change.
+    if ctx.data(|d| d.get_temp::<Vec2>(id)) != Some(size) {
+        ctx.data_mut(|d| d.insert_temp(id, size));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        ctx.request_repaint();
+    }
+}
 fn ok_only(ui: &mut Ui) -> bool {
     ui.add_space(8.0);
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| ui.add_sized([112.0, 32.0], Button::new("OK")).clicked()).inner
@@ -1777,13 +1866,15 @@ fn path_row(ui: &mut Ui, s: &mut String, file: bool, pick: impl FnOnce(&Path) ->
     if sys::touch() {
         return view::touch::path_row(ui, s, file);
     }
-    ui.horizontal(|ui| {
-        ui.add(edit(s).desired_width(ui.available_width() - 100.0));
-        if ui.button("Browse...").clicked() {
+    let tall = ui.spacing().interact_size.y.max(30.0);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), tall), Layout::right_to_left(Align::Center), |ui| {
+        // From the right, so that both reach the edges.
+        if ui.add_sized([92.0, tall], Button::new("Browse...")).clicked() {
             if let Some(p) = pick(Path::new(&s.clone())) {
                 *s = p.display().to_string();
             }
         }
+        ui.add_sized([ui.available_width(), tall], edit(s));
     });
 }
 fn edit(s: &mut String) -> TextEdit<'_> {
@@ -1793,7 +1884,7 @@ fn pull(id: &str) -> ComboBox<'_> {
     ComboBox::from_id_salt(id).icon(|ui, r, _, _| icons::line(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(10.0)), Ic::Down, look::of(ui), true))
 }
 fn combo(ui: &mut Ui, id: &str, v: &mut usize, names: &[&str]) {
-    pull(id).width(150.0).selected_text(names[(*v).min(names.len() - 1)]).show_ui(ui, |ui| {
+    pull(id).width(160.0).selected_text(names[(*v).min(names.len() - 1)]).show_ui(ui, |ui| {
         for (i, n) in names.iter().enumerate() {
             ui.selectable_value(v, i, *n);
         }
@@ -1804,7 +1895,7 @@ fn extract_dlg(from: What, dir: &Path, files: &[PathBuf], set: &Prefs) -> Dlg {
         [f] if set.own => std::path::absolute(ops::own_folder(f)).unwrap_or_default(),
         _ => dir.to_path_buf(),
     };
-    Dlg::Extract(ExtractDlg { out: out.display().to_string(), paths: true, overwrite: set.overwrite(), zone: set.zone, from })
+    Dlg::Extract(ExtractDlg { wide: 0.0, out: out.display().to_string(), paths: true, overwrite: set.overwrite(), zone: set.zone, from })
 }
 fn add_dlg(files: Vec<PathBuf>, kind: usize, set: &Prefs) -> Dlg {
     let f = std::path::absolute(&files[0]).unwrap_or_else(|_| files[0].clone());
@@ -1813,6 +1904,7 @@ fn add_dlg(files: Vec<PathBuf>, kind: usize, set: &Prefs) -> Dlg {
     let base = if files.len() == 1 { if f.is_dir() { f.file_name() } else { f.file_stem() } } else { dir.file_name() };
     let base = base.unwrap_or("archive".as_ref()).to_string_lossy().into_owned();
     let mut d = AddDlg {
+        wide: 0.0,
         path: dir.join(format!("{base}.x")).display().to_string(),
         kind,
         level: set.level,
